@@ -408,7 +408,8 @@ legend { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-sp
 /* Fase 2: plano e preços */
 .ver-como.plano button.precos { border: 1px solid var(--ardosia-suave); }
 .painel-precos { position: relative; z-index: 15; display: flex; flex-direction: column; gap: 8px; max-width: 520px; margin: 12px auto 0; padding: 14px 16px; background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); }
-.painel-precos li.plano-atual { color: var(--laranja-forte); font-weight: 600; }
+.ver-como .plano-unico { padding: 4px 10px; font-weight: 600; }
+.painel-precos .plano-atual { color: var(--laranja-forte); font-weight: 600; }
 @media (max-width: 900px) {
   .barra-demo { position: static; }
   .ver-como { flex-wrap: wrap; }
@@ -653,6 +654,8 @@ button.etq-turno:hover { filter: brightness(1.06); outline: 2px solid var(--lara
 .primeiro-andar input:focus, .linha-residente input:focus { border-color: var(--laranja); outline: none; box-shadow: 0 0 0 2px var(--laranja-tinta); }
 .primeiro-andar .lista-unidades { gap: 8px; }
 .resp-financeiro { display: inline-flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.status-nuvem { align-self: center; font-size: 12px; color: var(--ardosia-suave); }
+.status-nuvem.nuvem-erro { color: #f2b8a2; }
 .versao-pagina { align-self: center; color: var(--ardosia-suave); font-size: 12px; }
 
 </style>
@@ -744,14 +747,30 @@ function haQuanto(instante, agora) {
 }
 
 // ---- src/planos.js ----
-// Planos da fase 2 e preço por plano (planilha de precificação, faixa de 31 a 70 unidades).
+// Planos da fase 2. Para apresentação só o Avançado aparece; os outros seguem no código para os testes e para voltar depois.
 const PLANOS = [
   { id: 'basico', nome: 'Básico', multiplicador: 1.0 },
   { id: 'intermediario', nome: 'Intermediário', multiplicador: 1.5 },
   { id: 'avancado', nome: 'Avançado', multiplicador: 2.2 },
 ];
 
-const PRECO_BASE = { faixa: '31 a 70 unidades', implantacao: 39900, porUnidade: 990 };
+const PLANO_APRESENTACAO = 'avancado';
+// ?planos=todos traz de volta a troca de plano (usada pelos roteiros e2e).
+const TODOS_PLANOS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('planos') === 'todos';
+
+// Tabela do Avançado por faixa de unidades (centavos). Abaixo de 10 unidades vale a primeira faixa.
+const FAIXAS_PRECO = [
+  { ate: 29, rotulo: '10 a 29', implantacao: 19900, porUnidade: 1990 },
+  { ate: 69, rotulo: '30 a 69', implantacao: 44700, porUnidade: 1490 },
+  { ate: 99, rotulo: '70 a 99', implantacao: 90300, porUnidade: 1290 },
+  { ate: 199, rotulo: '100 a 199', implantacao: 109000, porUnidade: 1090 },
+  { ate: 499, rotulo: '200 a 499', implantacao: 178000, porUnidade: 890 },
+  { ate: Infinity, rotulo: '500 ou mais', implantacao: 245000, porUnidade: 490 },
+];
+
+function faixaDePreco(unidades) {
+  return FAIXAS_PRECO.find((f) => unidades <= f.ate);
+}
 
 const RECURSOS_PLANO = {
   cobranca: 'basico',
@@ -797,7 +816,8 @@ function planoMinimo(recurso) {
 
 function mensalidade(planoId, unidades) {
   const plano = PLANOS.find((p) => p.id === planoId);
-  return Math.round(PRECO_BASE.porUnidade * unidades * plano.multiplicador);
+  const avancado = PLANOS.find((p) => p.id === 'avancado');
+  return Math.round(faixaDePreco(unidades).porUnidade * unidades * plano.multiplicador / avancado.multiplicador);
 }
 
 // ---- src/financeiro/dados.js ----
@@ -890,6 +910,45 @@ function mesDoInstante(iso) {
   return isoDia(new Date(iso)).slice(0, 7);
 }
 
+// ---- src/cobranca/agua-regras.js ----
+// Rateio da conta de água: cálculo puro, usado na prévia da cobrança.
+const METODOS_AGUA = {
+  igual: 'Dividir igual entre as unidades',
+  fracao: 'Pela fração ideal',
+  hidrometro: 'Pelo consumo do hidrômetro de cada unidade',
+};
+const MAX_AREAS_COMUNS = 50;
+
+function lancamentosAgua(fin) {
+  return (fin.agua && fin.agua.lancamentos) || {};
+}
+
+function ultimoMetodoAgua(fin) {
+  const lista = Object.entries(lancamentosAgua(fin)).sort(([a], [b]) => a.localeCompare(b));
+  return lista.length ? lista.at(-1)[1].metodo : 'hidrometro';
+}
+
+// Valor da água de uma unidade numa competência. No hidrômetro, a parte das áreas comuns é dividida igual e o resto pelo consumo.
+function aguaDaUnidade(fin, unidade, competencia) {
+  const l = lancamentosAgua(fin)[competencia];
+  if (!l) return 0;
+  const unidades = Object.keys(fin.unidades);
+  if (l.metodo === 'fracao') return Math.round(l.valor * fin.unidades[unidade].fracao);
+  if (l.metodo === 'igual') return Math.round(l.valor / unidades.length);
+  const comum = (l.valor * l.areasComunsPct) / 100;
+  const total = unidades.reduce((s, u) => s + (l.leituras[u] || 0), 0);
+  const consumo = total ? ((l.valor - comum) * (l.leituras[unidade] || 0)) / total : (l.valor - comum) / unidades.length;
+  return Math.round(comum / unidades.length + consumo);
+}
+
+function itemAgua(fin, unidade, competencia) {
+  const l = lancamentosAgua(fin)[competencia];
+  if (!l) return null;
+  const detalhe = l.metodo === 'hidrometro' ? ` · ${String(l.leituras[unidade] || 0).replace('.', ',')} m³` : l.metodo === 'fracao' ? ' · fração ideal' : '';
+  return { tipo: 'agua', descricao: `Água${l.referencia ? ` (${l.referencia})` : ''}${detalhe}`, valor: aguaDaUnidade(fin, unidade, competencia) };
+}
+
+
 // ---- src/cobranca/dados.js ----
 // Constantes e dados iniciais da cobrança (fase 2). Tudo relativo a "hoje": a competência vigente venceu há 9 dias.
 
@@ -979,6 +1038,8 @@ function itensBase(fin, unidade, competencia) {
     const p = parcelaDe(x, competencia);
     if (p) itens.push({ tipo: 'extra', descricao: `${x.descricao} (parcela ${p}/${x.parcelas})`, valor: valorExtraDe(fin, x, unidade) });
   });
+  const agua = itemAgua(fin, unidade, competencia);
+  if (agua) itens.push(agua);
   return itens;
 }
 
@@ -1873,8 +1934,15 @@ function identificadorCondominio(nome) {
   return String(nome || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'condominio';
 }
 
-function linkConvite(identificador) {
-  return `https://${CONTATO_COMERCIAL.site}/c/${identificador}`;
+// A chave de acesso no link deixa o celular do morador baixar o condomínio do servidor.
+function linkConvite(identificador, chave = null) {
+  return `https://${CONTATO_COMERCIAL.site}/c/${identificador}${chave ? `?k=${chave}` : ''}`;
+}
+
+// Chave de acesso do condomínio no servidor: 32 caracteres aleatórios, seguros para URL.
+function gerarChaveAcesso() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function apenasDigitos(texto) {
@@ -2095,7 +2163,7 @@ function condominioNovo(config, agora) {
     condominio: {
       id: config.id || `cond-${identificador}-${agora.getTime().toString(36)}`, nome: c.nome.trim(), identificador, cnpj: apenasDigitos(c.cnpj), cep: apenasDigitos(c.cep), endereco: c.endereco || '', bairro: c.bairro || '', cidade: c.cidade || '', uf: c.uf || '',
       sindico, unidades: ids, unidadesInfo: Object.fromEntries(unidades.map((u) => [u.id, { bloco: u.bloco, andar: u.andar, tipo: u.tipo }])),
-      asaas: config.asaas || { situacao: 'pendente', ambiente: 'sandbox' }, criadoEm: agora.toISOString(),
+      asaas: config.asaas || { situacao: 'pendente', ambiente: 'sandbox' }, criadoEm: agora.toISOString(), chaveAcesso: config.chave || null,
     },
     pessoas,
     areas: (config.areas || []).map((id) => AREAS_MODELO[id]).filter(Boolean).map((a) => ({ ...a, vinculadas: [] })),
@@ -2898,6 +2966,75 @@ function alternarArea(estado, id, perfil) {
   return { estado: { ...estado, areas: estado.areas.map((a) => (a.id === id ? { ...a, ativa } : a)) }, ativa };
 }
 
+// ---- src/documentos/acoes.js ----
+
+// Documentos do condomínio: o síndico inclui, corrige os dados e envia novas versões; o histórico de versões nunca se perde.
+const PASTAS_SUGERIDAS = ['Convenção', 'Regimento interno', 'Atas', 'Balancetes', 'AVCB', 'Apólice de seguro', 'Laudos', 'Contratos', 'Comunicados'];
+const VISIBILIDADES = { todos: 'Todos os moradores', conselho: 'Só síndico e conselho' };
+
+function erroDoc(estado, mensagem) {
+  return { estado, erro: mensagem };
+}
+
+function proximoIdDocumento(estado) {
+  return `d${estado.documentos.reduce((m, d) => Math.max(m, Number(String(d.id).slice(1)) || 0), 0) + 1}`;
+}
+
+function nomeArquivoDocumento(arquivo) {
+  return String(arquivo || '').split(/[\\/]/).pop().trim() || null;
+}
+
+function validarDocumento(dados) {
+  if (!String(dados.titulo || '').trim()) return 'Informe o título do documento';
+  if (!String(dados.pasta || '').trim()) return 'Escolha ou digite a pasta';
+  if (!VISIBILIDADES[dados.visibilidade]) return 'Escolha quem pode ver';
+  if (dados.vencimento && !/^\d{4}-\d{2}-\d{2}$/.test(dados.vencimento)) return 'Vencimento inválido';
+  return null;
+}
+
+function avisoDocumento(doc, texto) {
+  return doc.visibilidade === 'todos' ? { canal: 'App', para: 'Moradores', texto } : { canal: 'App', para: 'Conselho', texto };
+}
+
+function incluirDocumento(estado, dados, perfil, agora) {
+  if (perfil !== 'sindico') return erroDoc(estado, 'Somente o síndico pode incluir documentos');
+  const falha = validarDocumento(dados);
+  if (falha) return erroDoc(estado, falha);
+  const id = proximoIdDocumento(estado);
+  const doc = {
+    id, titulo: dados.titulo.trim(), pasta: dados.pasta.trim(), visibilidade: dados.visibilidade,
+    ...(dados.vencimento ? { vencimento: dados.vencimento } : {}),
+    versoes: [{ versao: 1, data: isoDia(agora), arquivo: nomeArquivoDocumento(dados.arquivo) }],
+  };
+  return { estado: { ...estado, documentos: [...estado.documentos, doc] }, id, notificacao: avisoDocumento(doc, `Novo documento em ${doc.pasta}: ${doc.titulo}`) };
+}
+
+function editarDocumento(estado, id, dados, perfil) {
+  if (perfil !== 'sindico') return erroDoc(estado, 'Somente o síndico pode alterar documentos');
+  const atual = estado.documentos.find((d) => d.id === id);
+  if (!atual) return erroDoc(estado, 'Documento não encontrado');
+  const falha = validarDocumento(dados);
+  if (falha) return erroDoc(estado, falha);
+  const { vencimento, ...resto } = atual;
+  const doc = { ...resto, titulo: dados.titulo.trim(), pasta: dados.pasta.trim(), visibilidade: dados.visibilidade, ...(dados.vencimento ? { vencimento: dados.vencimento } : {}) };
+  return { estado: { ...estado, documentos: estado.documentos.map((d) => (d.id === id ? doc : d)) } };
+}
+
+// Nova versão (ex.: AVCB renovado): pode trazer o novo vencimento.
+function novaVersaoDocumento(estado, id, dados, perfil, agora) {
+  if (perfil !== 'sindico') return erroDoc(estado, 'Somente o síndico pode enviar versões');
+  const atual = estado.documentos.find((d) => d.id === id);
+  if (!atual) return erroDoc(estado, 'Documento não encontrado');
+  if (dados.vencimento && !/^\d{4}-\d{2}-\d{2}$/.test(dados.vencimento)) return erroDoc(estado, 'Vencimento inválido');
+  if (!nomeArquivoDocumento(dados.arquivo)) return erroDoc(estado, 'Escolha o arquivo da nova versão');
+  const versao = { versao: atual.versoes.length + 1, data: isoDia(agora), arquivo: nomeArquivoDocumento(dados.arquivo) };
+  const doc = { ...atual, versoes: [...atual.versoes, versao], ...(dados.vencimento ? { vencimento: dados.vencimento } : {}) };
+  return {
+    estado: { ...estado, documentos: estado.documentos.map((d) => (d.id === id ? doc : d)) },
+    notificacao: avisoDocumento(doc, `${doc.titulo}: versão ${versao.versao} publicada`),
+  };
+}
+
 // ---- src/moradores/acoes.js ----
 
 // Cadastro dos moradores: o morador cuida dos próprios dados e de quem mora com ele; o síndico, do responsável financeiro.
@@ -3497,6 +3634,68 @@ function encerrarTaxaExtra(estado, id, motivo, perfil, agora) {
   };
 }
 
+// ---- src/cobranca/agua.js ----
+
+// Lançamento da conta de água: o síndico lança a conta na competência em que ela será cobrada e escolhe como dividir.
+function erroAgua(estado, mensagem) {
+  return { estado, erro: mensagem };
+}
+
+function lerConsumo(valor) {
+  const texto = String(valor ?? '').trim().replace(',', '.');
+  return texto === '' ? NaN : Number(texto);
+}
+
+function lancarAgua(estado, dados, perfil, agora) {
+  if (!podeOperar(perfil)) return erroAgua(estado, SO_SINDICO);
+  const fin = estado.financeiro;
+  const minimo = primeiraNaoEmitida(fin);
+  if (!dados.competencia || dados.competencia < minimo) return erroAgua(estado, `Lance a água a partir da cobrança de ${nomeMes(minimo)}`);
+  if (!METODOS_AGUA[dados.metodo]) return erroAgua(estado, 'Escolha como dividir a conta');
+  const valor = Math.round(dados.valor);
+  if (!(valor > 0)) return erroAgua(estado, 'Informe o valor da conta de água');
+  let leituras = {};
+  let areasComunsPct = 0;
+  if (dados.metodo === 'hidrometro') {
+    areasComunsPct = String(dados.areasComunsPct ?? '').trim() === '' ? 0 : lerConsumo(dados.areasComunsPct);
+    if (!(areasComunsPct >= 0 && areasComunsPct <= MAX_AREAS_COMUNS)) return erroAgua(estado, `A parte das áreas comuns deve ser de 0% a ${MAX_AREAS_COMUNS}%`);
+    for (const u of Object.keys(fin.unidades)) {
+      const m3 = lerConsumo((dados.leituras || {})[u]);
+      if (!(m3 >= 0)) return erroAgua(estado, `Informe o consumo da unidade ${u}`);
+      leituras[u] = m3;
+    }
+    if (!Object.values(leituras).some((m3) => m3 > 0)) return erroAgua(estado, 'Informe o consumo de ao menos uma unidade');
+  }
+  const referencia = String(dados.referencia || '').trim();
+  const lancamento = { valor, metodo: dados.metodo, areasComunsPct, leituras, referencia, lancadoEm: agora.toISOString() };
+  // A prévia ajustada à mão guarda os itens inteiros: com a água nova ela ficaria velha.
+  const { [dados.competencia]: desfeito, ...ajustesPrevia } = fin.ajustesPrevia;
+  return {
+    estado: comFinanceiro(estado, {
+      agua: { lancamentos: { ...lancamentosAgua(fin), [dados.competencia]: lancamento } },
+      ajustesPrevia,
+      auditoria: comAuditoria(estado, agora, 'Conta de água lançada', `Cobrança de ${nomeMes(dados.competencia)} · ${fmtReais(valor)} · ${METODOS_AGUA[dados.metodo].toLowerCase()}`),
+    }),
+    desfeitos: desfeito ? Object.keys(desfeito).length : 0,
+  };
+}
+
+function removerAgua(estado, competencia, perfil, agora) {
+  if (!podeOperar(perfil)) return erroAgua(estado, SO_SINDICO);
+  const fin = estado.financeiro;
+  if (!lancamentosAgua(fin)[competencia]) return erroAgua(estado, 'Não há água lançada nesta competência');
+  if (competencia < primeiraNaoEmitida(fin)) return erroAgua(estado, 'A cobrança desta competência já foi emitida');
+  const { [competencia]: removido, ...lancamentos } = lancamentosAgua(fin);
+  const { [competencia]: desfeito, ...ajustesPrevia } = fin.ajustesPrevia;
+  return {
+    estado: comFinanceiro(estado, {
+      agua: { lancamentos },
+      ajustesPrevia,
+      auditoria: comAuditoria(estado, agora, 'Conta de água removida', `Cobrança de ${nomeMes(competencia)} · ${fmtReais(removido.valor)}`),
+    }),
+  };
+}
+
 // ---- src/cobranca/orcamento.js ----
 
 // Previsão orçamentária do ano: despesa por categoria, margem de inadimplência e a taxa que fecha a conta.
@@ -3858,6 +4057,28 @@ function novaConta(estado, dados, perfil) {
   return { estado: comFinanceiro(estado, { contas: [...fin.contas, conta], proximaConta: fin.proximaConta + 1 }), id };
 }
 
+// Valor muda até o pagamento (juros, desconto, conta corrigida); o motivo e o valor anterior ficam na auditoria.
+function ajustarConta(estado, id, dados, perfil, agora) {
+  const falha = guardaFinanceiro(estado, perfil, 'contasPagar');
+  if (falha) return erroFinanceiro(estado, falha);
+  const fin = estado.financeiro;
+  const conta = fin.contas.find((c) => c.id === id);
+  if (!conta) return erroFinanceiro(estado, 'Conta não encontrada');
+  if (conta.situacao === 'paga') return erroFinanceiro(estado, 'Conta paga não pode ser ajustada');
+  const valor = Math.round(dados.valor);
+  if (!(valor > 0)) return erroFinanceiro(estado, 'Informe o novo valor');
+  if (valor === conta.valor) return erroFinanceiro(estado, 'O valor é o mesmo da conta');
+  const motivo = String(dados.motivo || '').trim();
+  if (!motivo) return erroFinanceiro(estado, 'Informe o motivo do ajuste');
+  const ajuste = { de: conta.valor, para: valor, motivo, em: agora.toISOString() };
+  return {
+    estado: comFinanceiro(estado, {
+      contas: fin.contas.map((c) => (c.id === id ? { ...c, valor, ajustes: [...(c.ajustes || []), ajuste] } : c)),
+      auditoria: comAuditoria(estado, agora, 'Valor da conta ajustado', `${id} · ${conta.descricao} · de ${fmtReais(conta.valor)} para ${fmtReais(valor)} · ${motivo}`),
+    }),
+  };
+}
+
 function pagarConta(estado, id, perfil, agora) {
   const falha = guardaFinanceiro(estado, perfil, 'contasPagar');
   if (falha) return erroFinanceiro(estado, falha);
@@ -3870,7 +4091,8 @@ function pagarConta(estado, id, perfil, agora) {
   let proximaConta = fin.proximaConta;
   let seguinte = null;
   if (conta.recorrente) {
-    seguinte = { ...conta, id: idConta(proximaConta), vencimento: mesmoDiaDoMes(conta.vencimento, 1), situacao: 'aberta', pagaEm: null, comprovante: null, boleto: `boleto-${idConta(proximaConta)}.pdf` };
+    // O ajuste vale só para esta conta: a do mês seguinte volta ao valor original.
+    seguinte = { ...conta, id: idConta(proximaConta), valor: conta.ajustes ? conta.ajustes[0].de : conta.valor, ajustes: undefined, vencimento: mesmoDiaDoMes(conta.vencimento, 1), situacao: 'aberta', pagaEm: null, comprovante: null, boleto: `boleto-${idConta(proximaConta)}.pdf` };
     contas = [...contas, seguinte];
     proximaConta += 1;
   }
@@ -5077,6 +5299,12 @@ function pessoaDaUnidade(estado, unidade) {
   return daUnidade.find((p) => p.id === estado.pessoaAtual) || daUnidade.find((p) => !p.situacao || p.situacao === 'ativo') || daUnidade[0];
 }
 
+// A loja é do apartamento: a situação de vendedor vale para todos da unidade, e o síndico vê uma linha por apto.
+function vendedoresPorUnidade(estado, situacoes) {
+  const vistos = new Set();
+  return estado.pessoas.filter((p) => situacoes.includes(p.vendedor) && !vistos.has(p.unidade) && vistos.add(p.unidade));
+}
+
 function nomeVizinho(estado, unidade) {
   const p = pessoaDaUnidade(estado, unidade);
   return p ? p.nome : `Apto ${unidade}`;
@@ -5257,7 +5485,7 @@ function pedirParaVender(estado, unidade, texto, agora) {
   const descricao = textoLimpo(texto);
   if (!descricao) return erroVenda(estado, 'Conte o que você pretende vender');
   return {
-    estado: mudarPessoa(estado, unidade, { vendedor: 'pendente', pedidoVenda: { texto: descricao, em: agora.toISOString() }, motivoVendedor: null }),
+    estado: mudarPessoa(estado, unidade, { vendedor: 'pendente', pedidoVenda: { texto: descricao, em: agora.toISOString(), nome: p.nome }, motivoVendedor: null }),
     notificacao: { canal: 'Push', para: SINDICO, texto: `${p.nome} (apto ${unidade}) pediu para vender: ${descricao}` },
   };
 }
@@ -6550,6 +6778,25 @@ const CASOS_ACOES = [
       igual([fora.ativa, areasAtivas(fora.estado).some((a) => a.id === r.id), podeReservar(fora.estado, { ...pedido, inicio: 10, fim: 11 }, AGORA_TESTE).motivo, alternarArea(fora.estado, r.id, 'sindico').ativa], [false, false, 'Área desativada pelo síndico', true]);
     },
   },
+  {
+    nome: 'documentos: síndico inclui, edita e envia nova versão',
+    rodar() {
+      const e = dadosIniciais(AGORA_TESTE);
+      const dados = { titulo: 'Ata de novembro', pasta: 'Atas', visibilidade: 'todos', vencimento: '', arquivo: 'C:/fakepath/ata-nov.pdf' };
+      igual(incluirDocumento(e, dados, 'morador', AGORA_TESTE).erro, 'Somente o síndico pode incluir documentos');
+      igual(incluirDocumento(e, { ...dados, titulo: ' ' }, 'sindico', AGORA_TESTE).erro, 'Informe o título do documento');
+      igual(incluirDocumento(e, { ...dados, pasta: '' }, 'sindico', AGORA_TESTE).erro, 'Escolha ou digite a pasta');
+      const r = incluirDocumento(e, dados, 'sindico', AGORA_TESTE);
+      const doc = acharPorId(r.estado.documentos, r.id);
+      igual([doc.pasta, doc.versoes[0].arquivo, doc.vencimento, r.notificacao.para], ['Atas', 'ata-nov.pdf', undefined, 'Moradores']);
+      const ed = editarDocumento(r.estado, r.id, { ...dados, visibilidade: 'conselho', vencimento: '2027-01-10' }, 'sindico');
+      igual([acharPorId(ed.estado.documentos, r.id).visibilidade, acharPorId(ed.estado.documentos, r.id).vencimento], ['conselho', '2027-01-10']);
+      igual(novaVersaoDocumento(ed.estado, r.id, { arquivo: '' }, 'sindico', AGORA_TESTE).erro, 'Escolha o arquivo da nova versão');
+      const v = novaVersaoDocumento(ed.estado, r.id, { arquivo: 'ata-nov-v2.pdf', vencimento: '2028-01-10' }, 'sindico', AGORA_TESTE);
+      const final = acharPorId(v.estado.documentos, r.id);
+      igual([final.versoes.length, final.versoes[1].arquivo, final.vencimento, v.notificacao.para], [2, 'ata-nov-v2.pdf', '2028-01-10', 'Conselho']);
+    },
+  },
 ];
 
 // ---- src/casos/vendas.js ----
@@ -6786,6 +7033,19 @@ const CASOS_VENDAS = [
     },
   },
   {
+    nome: 'vendas: apto com duas pessoas gera um só pedido para o síndico',
+    rodar() {
+      const base = dadosIniciais(AGORA_TESTE);
+      const titular = base.pessoas.find((p) => p.unidade === '302');
+      const e = { ...base, pessoas: [...base.pessoas, { ...titular, id: 'p-302-b', nome: 'Bruno Souza' }] };
+      const pedido = pedirParaVender(e, '302', 'Bolos caseiros', AGORA_TESTE);
+      const do302 = (est, sit) => vendedoresPorUnidade(est, sit).filter((p) => p.unidade === '302');
+      igual(do302(pedido.estado, ['pendente']).map((p) => p.pedidoVenda.nome), [titular.nome]);
+      const aprovado = aprovarVendedor(pedido.estado, '302');
+      igual([do302(aprovado.estado, ['pendente']).length, do302(aprovado.estado, ['aprovado', 'suspenso']).length], [0, 1]);
+    },
+  },
+  {
     nome: 'vendas: recusa, suspensão e reativação de vendedor',
     rodar() {
       const e = dadosIniciais(AGORA_TESTE);
@@ -6893,7 +7153,8 @@ const CASOS_COBRANCA_DADOS = [
     nome: 'planos: recursos e preços',
     rodar() {
       igual([liberado('basico', 'cobranca'), liberado('basico', 'dashboardCompleto'), liberado('intermediario', 'dashboardCompleto'), liberado('intermediario', 'orcadoRealizado'), liberado('avancado', 'orcadoRealizado')], [true, false, true, false, true]);
-      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32)], [31680, 47520, 69696]);
+      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32), mensalidade('avancado', 8), mensalidade('avancado', 500)], [21673, 32509, 47680, 15920, 245000]);
+      igual([faixaDePreco(29).rotulo, faixaDePreco(30).implantacao, faixaDePreco(499).porUnidade, faixaDePreco(500).rotulo], ['10 a 29', 44700, 890, '500 ou mais']);
       igual([planoMinimo('notificacaoFormal').nome, dadosIniciais(AGORA_FASE2).plano], ['Avançado', 'intermediario']);
     },
   },
@@ -7826,6 +8087,35 @@ const CASOS_COMPOSICAO = [
       igual(mudancasDaUnidade(tx2, '302', '2026-10-19').map((l) => l.texto), ['A taxa Pintura da fachada foi encerrada; a última parcela foi a de outubro de 2026', 'A taxa Troca dos elevadores foi cancelada antes da primeira parcela']);
     },
   },
+  {
+    nome: 'composição: rateio da água igual, por fração e pelo hidrômetro',
+    rodar() {
+      const e = dadosIniciais(AGORA_FASE2);
+      const fin = e.financeiro;
+      const comp = primeiraNaoEmitida(fin);
+      const unidades = Object.keys(fin.unidades);
+      const base = { competencia: comp, valor: 640000, metodo: 'igual' };
+      igual(lancarAgua(e, base, 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
+      igual(lancarAgua(e, { ...base, valor: 0 }, 'sindico', AGORA_FASE2).erro, 'Informe o valor da conta de água');
+      igual(lancarAgua(e, { ...base, competencia: fin.vigente }, 'sindico', AGORA_FASE2).erro.startsWith('Lance a água a partir da cobrança de'), true);
+      const igualR = lancarAgua(e, base, 'sindico', AGORA_FASE2);
+      const linha = (est, u) => previaCompetencia(est, comp).linhas.find((l) => l.unidade === u);
+      igual(linha(igualR.estado, unidades[0]).itens.at(-1), { tipo: 'agua', descricao: 'Água', valor: Math.round(640000 / unidades.length) });
+      const fr = lancarAgua(e, { ...base, metodo: 'fracao' }, 'sindico', AGORA_FASE2);
+      igual(aguaDaUnidade(fr.estado.financeiro, unidades[0], comp), Math.round(640000 * fin.unidades[unidades[0]].fracao));
+      const leituras = Object.fromEntries(unidades.map((u, n) => [u, n === 0 ? '30' : '10']));
+      const hid = { ...base, metodo: 'hidrometro', areasComunsPct: '10', leituras };
+      igual(lancarAgua(e, { ...hid, leituras: { ...leituras, [unidades[1]]: '' } }, 'sindico', AGORA_FASE2).erro, `Informe o consumo da unidade ${unidades[1]}`);
+      igual(lancarAgua(e, { ...hid, areasComunsPct: '60' }, 'sindico', AGORA_FASE2).erro, 'A parte das áreas comuns deve ser de 0% a 50%');
+      const h = lancarAgua(e, hid, 'sindico', AGORA_FASE2);
+      const total = 30 + 10 * (unidades.length - 1);
+      const esperado = (m3) => Math.round(64000 / unidades.length + (576000 * m3) / total);
+      igual([aguaDaUnidade(h.estado.financeiro, unidades[0], comp), aguaDaUnidade(h.estado.financeiro, unidades[1], comp)], [esperado(30), esperado(10)]);
+      igual(linha(h.estado, unidades[0]).itens.at(-1).descricao, 'Água · 30 m³');
+      const sem = removerAgua(h.estado, comp, 'sindico', AGORA_FASE2);
+      igual([linha(sem.estado, unidades[0]).itens.some((i) => i.tipo === 'agua'), sem.estado.financeiro.auditoria.at(-1).acao], [false, 'Conta de água removida']);
+    },
+  },
 ];
 
 // ---- src/casos/infracoes.js ----
@@ -8026,6 +8316,21 @@ const CASOS_FINANCEIRO = [
       igual([d.seguinte, d.estado.financeiro.contas.length], [null, e.financeiro.contas.length]);
       igual(pagarConta(e, 'CT-010', 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
       igual(pagarConta(trocarPlano(e, 'basico').estado, 'CT-010', 'sindico', AGORA_FASE2).erro, 'Disponível no plano Intermediário');
+    },
+  },
+  {
+    nome: 'financeiro: ajustar o valor da conta antes de pagar',
+    rodar() {
+      const e = dadosIniciais(AGORA_FASE2);
+      igual(ajustarConta(e, 'CT-010', { valor: 21000, motivo: ' ' }, 'sindico', AGORA_FASE2).erro, 'Informe o motivo do ajuste');
+      igual(ajustarConta(e, 'CT-010', { valor: 18000, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'O valor é o mesmo da conta');
+      igual(ajustarConta(e, 'CT-010', { valor: 0, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'Informe o novo valor');
+      igual(ajustarConta(e, 'CT-010', { valor: 21000, motivo: 'x' }, 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
+      const a = ajustarConta(e, 'CT-010', { valor: 21000, motivo: 'Multa por atraso da concessionária' }, 'sindico', AGORA_FASE2);
+      igual([contaDe(a.estado, 'CT-010').valor, contaDe(a.estado, 'CT-010').ajustes[0].de, a.estado.financeiro.auditoria.at(-1).acao], [21000, 18000, 'Valor da conta ajustado']);
+      const p = pagarConta(a.estado, 'CT-010', 'sindico', AGORA_FASE2);
+      igual([p.estado.financeiro.saldo, contaDe(p.estado, 'CT-012').valor, contaDe(p.estado, 'CT-012').ajustes], [e.financeiro.saldo - 21000, 18000, undefined]);
+      igual(ajustarConta(p.estado, 'CT-010', { valor: 1, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'Conta paga não pode ser ajustada');
     },
   },
   {
@@ -8344,7 +8649,8 @@ const CASOS_IMPLANTACAO = [
       const f = fracoesDasUnidades(unidades, { A: 50000, cobertura: 75000 });
       const soma = Object.values(f).reduce((s, x) => s + x, 0);
       igual([Math.abs(soma - 1) < 1e-9, f['102A'] < f['401A'], Math.round((f['401A'] / f['102A']) * 10) / 10], [true, true, 1.5]);
-      igual([identificadorCondominio('Residencial Ipê Amarelo'), linkConvite('residencial-teste')], ['residencial-ipe-amarelo', 'https://condofacil.cloud/c/residencial-teste']);
+      igual([identificadorCondominio('Residencial Ipê Amarelo'), linkConvite('residencial-teste'), linkConvite('residencial-teste', 'abc')], ['residencial-ipe-amarelo', 'https://condofacil.cloud/c/residencial-teste', 'https://condofacil.cloud/c/residencial-teste?k=abc']);
+      igual(/^[A-Za-z0-9_-]{32}$/.test(gerarChaveAcesso()), true);
       const base = configTeste().condominio;
       igual([validarCondominio({ ...base, nome: ' ' }), validarCondominio({ ...base, cnpj: '123' }), validarCondominio({ ...base, sindico: { nome: '' } }), validarCondominio(base)], ['Informe o nome do condomínio', 'O CNPJ deve ter 14 dígitos', 'Informe o nome do síndico', null]);
       igual(mensagemWhatsAppConvite('Residencial Teste', linkConvite('residencial-teste')).includes('https://condofacil.cloud/c/residencial-teste'), true);
@@ -8690,7 +8996,8 @@ function limparEstado() {
 
 // Condomínios criados pela implantação: ficam salvos (não se refazem a cada dia como a demonstração).
 const CHAVE_CONDOMINIOS = 'condofacil-condominios-v1';
-const CONDOMINIOS_VAZIO = { ativo: 'demo', lista: {}, rascunho: null };
+// versoes: última versão do servidor que este aparelho viu, por condomínio.
+const CONDOMINIOS_VAZIO = { ativo: 'demo', lista: {}, rascunho: null, versoes: {} };
 
 function carregarCondominios() {
   try {
@@ -8766,6 +9073,56 @@ async function chamarApi(metodo, caminho, corpo, codigo = CONEXAO.codigo) {
 
 function usaAsaasReal(estado) {
   return CONEXAO.ativa && !!CONEXAO.codigo && estado.origem === 'novo' && !!(estado.condominio.asaas && estado.condominio.asaas.real);
+}
+
+// ---- src/conectado/nuvem.js ----
+// Condomínios criados pela implantação ficam no servidor (condofacil.cloud): o mesmo condomínio abre em qualquer aparelho.
+// A chave de acesso vai no link do convite; sem servidor (claude.ai, arquivo local) tudo segue só no navegador.
+class ConflitoNuvem extends Error {
+  constructor(versao, dados) {
+    super('Atualizado em outro aparelho');
+    this.versao = versao;
+    this.dados = dados;
+  }
+}
+
+async function pedirNuvem(metodo, caminho, corpo) {
+  let r;
+  try {
+    r = await fetch(caminho, {
+      method: metodo,
+      headers: { 'Content-Type': 'application/json' },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new Error('Sem conexão com o servidor do CondoFácil');
+  }
+  const dados = await r.json().catch(() => ({}));
+  if (r.status === 409 && dados.dados) throw new ConflitoNuvem(dados.versao, dados.dados);
+  if (!r.ok) throw Object.assign(new Error(dados.erro || `O servidor respondeu ${r.status}`), { status: r.status });
+  return dados;
+}
+
+function baixarCondominio(chave) {
+  return pedirNuvem('GET', `/api/estado?k=${encodeURIComponent(chave)}`);
+}
+
+// versao 0 cria o condomínio no servidor; depois, a versão tem de ser a última que este aparelho viu.
+function enviarCondominio(chave, versao, dados) {
+  return pedirNuvem('PUT', '/api/estado', { k: chave, versao, dados });
+}
+
+// Chave que chegou pelo link (?k=...): lida uma vez e tirada da barra de endereço.
+function chaveDoEndereco() {
+  if (typeof location === 'undefined') return null;
+  const params = new URLSearchParams(location.search);
+  const k = params.get('k');
+  if (!k || !/^[A-Za-z0-9_-]{24,64}$/.test(k)) return null;
+  params.delete('k');
+  const resto = params.toString();
+  history.replaceState(null, '', `${location.pathname}${resto ? `?${resto}` : ''}${location.hash}`);
+  return k;
 }
 
 // ---- src/ui/comum.js ----
@@ -8949,7 +9306,7 @@ function PrevDoc({ documento, aoFechar }) {
       <p class="prev-cabecalho">${CONDOMINIO_ATUAL.nome} · ${documento.pasta} · versão ${atual.versao} de ${fmtDataCurta(atual.data)}</p>
       <h3>${documento.titulo}</h3>
       ${[1, 2, 3, 4, 5, 6, 7].map((i) => html`<span key=${i} class="prev-linha" style=${`width:${70 + ((i * 37) % 30)}%`}></span>`)}
-      <p class="prev-aviso">Prévia simulada do PDF para o protótipo.</p>
+      <p class="prev-aviso">Prévia simulada${atual.arquivo ? ` de ${atual.arquivo}` : ' do PDF'} para o protótipo.</p>
     </div>
   </div>`;
 }
@@ -9886,6 +10243,73 @@ function ItemTaxaExtra({ estado, extra, executar, aoConcluir }) {
   </li>`;
 }
 
+// Conta de água: lançada na competência em que será cobrada, com o método de rateio escolhido a cada lançamento.
+function FormAgua({ estado, executar, aoConcluir }) {
+  const fin = estado.financeiro;
+  const unidades = Object.keys(fin.unidades);
+  const [form, setForm] = useState({ competencia: primeiraNaoEmitida(fin), referencia: '', valor: '', metodo: ultimoMetodoAgua(fin), areasComunsPct: '10', leituras: {} });
+  const [erro, setErro] = useState(null);
+  const campo = (chave) => (ev) => { const v = ev.target.value; setForm((f) => ({ ...f, [chave]: v })); };
+  const leitura = (u) => (ev) => { const v = ev.target.value; setForm((f) => ({ ...f, leituras: { ...f.leituras, [u]: v } })); };
+  const valor = lerPreco(form.valor);
+  const numero = (t) => Number(String(t ?? '').replace(',', '.')) || 0;
+  // Prévia do rateio com o que já foi digitado.
+  const simulado = valor > 0 && {
+    ...fin,
+    agua: { lancamentos: { [form.competencia]: { valor, metodo: form.metodo, areasComunsPct: numero(form.areasComunsPct), leituras: Object.fromEntries(unidades.map((u) => [u, numero(form.leituras[u])])) } } },
+  };
+  function salvar() {
+    const r = executar((e) => lancarAgua(e, { ...form, valor }, 'sindico', new Date()));
+    setErro(r.erro || null);
+    if (!r.erro) aoConcluir(`Água lançada na cobrança de ${nomeMes(form.competencia)}.${textoDesfeitos(r.desfeitos)}`);
+  }
+  return html`<div class="cartao pilha formulario" id="form-agua">
+    <strong>Lançar conta de água</strong>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Cobrar na competência"><select id="agua-competencia" value=${form.competencia} onChange=${campo('competencia')}>${mesesAFrente(fin).map((m) => html`<option key=${m} value=${m}>${nomeMes(m)}</option>`)}</select><//>
+      <${Campo} rotulo="Referência" dica="Opcional"><input id="agua-referencia" value=${form.referencia} onInput=${campo('referencia')} placeholder="Ex.: conta de outubro" /><//>
+      <${Campo} rotulo="Valor da conta (R$)"><input id="agua-valor" inputmode="decimal" value=${form.valor} onInput=${campo('valor')} placeholder="Ex.: 6.400,00" /><//>
+      <${Campo} rotulo="Como dividir"><select id="agua-metodo" value=${form.metodo} onChange=${campo('metodo')}>${Object.entries(METODOS_AGUA).map(([k, n]) => html`<option key=${k} value=${k}>${n}</option>`)}</select><//>
+      ${form.metodo === 'hidrometro' && html`<${Campo} rotulo="Parte das áreas comuns (%)" dica="Dividida igual; o resto vai pelo consumo"><input id="agua-areas-comuns" inputmode="decimal" value=${form.areasComunsPct} onInput=${campo('areasComunsPct')} /><//>`}
+    </div>
+    ${(form.metodo === 'hidrometro' || simulado) && html`<div class="tabela-rolagem"><table class="tabela">
+      <thead><tr><th>Unidade</th>${form.metodo === 'hidrometro' && html`<th>Consumo (m³)</th>`}<th>Valor da água</th></tr></thead>
+      <tbody>${unidades.map((u) => html`<tr key=${u}>
+        <td>${u}</td>
+        ${form.metodo === 'hidrometro' && html`<td><input id=${`agua-m3-${u}`} class="campo-curto" inputmode="decimal" value=${form.leituras[u] ?? ''} onInput=${leitura(u)} aria-label=${`Consumo da unidade ${u} em m³`} /></td>`}
+        <td>${simulado ? fmtReais(aguaDaUnidade(simulado, u, form.competencia)) : '—'}</td>
+      </tr>`)}</tbody>
+    </table></div>`}
+    <${Erro} texto=${erro} />
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoConcluir(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="lancar-agua" onClick=${salvar}>Lançar na cobrança</button>
+    </div>
+  </div>`;
+}
+
+function SecaoAgua({ estado, executar, abrindo, abrir, concluir, setErro, setMensagem }) {
+  const fin = estado.financeiro;
+  const lista = Object.entries(lancamentosAgua(fin)).sort(([a], [b]) => b.localeCompare(a));
+  const p = primeiraNaoEmitida(fin);
+  function remover(competencia) {
+    const r = executar((e) => removerAgua(e, competencia, 'sindico', new Date()));
+    setErro(r.erro || null);
+    setMensagem(r.erro ? null : `Água da cobrança de ${nomeMes(competencia)} removida.`);
+  }
+  return html`<div class="pilha">
+    <div class="linha-entre"><h2>Rateio da água</h2><button type="button" class="btn secundario" data-acao="nova-agua" aria-expanded=${abrindo === 'agua'} onClick=${() => abrir('agua')}>Lançar conta de água</button></div>
+    ${abrindo === 'agua' && html`<${FormAgua} estado=${estado} executar=${executar} aoConcluir=${(t) => (t ? concluir(t) : abrir('agua'))} />`}
+    ${lista.length
+      ? html`<ul class="m-lista">${lista.map(([competencia, l]) => html`<li key=${competencia} class="cartao" data-agua=${competencia}>
+          <div class="linha-entre"><strong>Cobrança de ${nomeMes(competencia)}${l.referencia ? ` · ${l.referencia}` : ''}</strong>${competencia >= p ? html`<${Etiqueta} tipo="info">Entra na próxima emissão<//>` : html`<${Etiqueta} tipo="ok">Cobrada<//>`}</div>
+          <span>${fmtReais(l.valor)} · ${METODOS_AGUA[l.metodo].toLowerCase()}${l.metodo === 'hidrometro' && l.areasComunsPct ? ` (${String(l.areasComunsPct).replace('.', ',')}% áreas comuns)` : ''}</span>
+          ${competencia >= p && html`<div class="acoes"><button type="button" class="btn-link" onClick=${() => remover(competencia)}>Remover</button></div>`}
+        </li>`)}</ul>`
+      : html`<${Vazio} texto="Nenhuma conta de água lançada. Ela entra como item separado no boleto de cada unidade." />`}
+  </div>`;
+}
+
 function CTaxas({ estado, executar }) {
   const fin = estado.financeiro;
   const [abrindo, setAbrindo] = useState(null);
@@ -9924,6 +10348,7 @@ function CTaxas({ estado, executar }) {
     </div>
     ${abrindo === 'reajuste' && html`<${FormReajuste} estado=${estado} executar=${executar} aoConcluir=${concluir} />`}
     ${abrindo === 'extra' && html`<${FormTaxaExtra} estado=${estado} executar=${executar} aoConcluir=${concluir} />`}
+    <${SecaoAgua} estado=${estado} executar=${executar} abrindo=${abrindo} abrir=${abrir} concluir=${concluir} setErro=${setErro} setMensagem=${setMensagem} />
     <h2>Taxas extras</h2>
     ${comExtra
       ? ativas.length
@@ -10165,8 +10590,32 @@ function FormConta({ executar, hoje, aoConcluir }) {
   </div>`;
 }
 
+// Ajuste de valor antes do pagamento: novo valor e motivo, que vão para a auditoria.
+function FormAjusteConta({ conta, executar, aoConcluir }) {
+  const [valor, setValor] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [erro, setErro] = useState(null);
+  function salvar() {
+    const r = executar((e) => ajustarConta(e, conta.id, { valor: lerPreco(valor), motivo }, 'sindico', new Date()));
+    setErro(r.erro || null);
+    if (!r.erro) aoConcluir(`Valor da conta ${conta.id} ajustado para ${fmtReais(lerPreco(valor))}.`);
+  }
+  return html`<div class="pilha formulario" id=${`ajuste-${conta.id}`}>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Novo valor (R$)" dica=${`Hoje: ${fmtReais(conta.valor)}`}><input id="ajuste-valor" inputmode="decimal" value=${valor} onInput=${(ev) => setValor(ev.target.value)} placeholder="Ex.: 1.180,00" /><//>
+      <${Campo} rotulo="Motivo"><input id="ajuste-motivo" value=${motivo} onInput=${(ev) => setMotivo(ev.target.value)} placeholder="Ex.: desconto negociado, juros, conta corrigida" /><//>
+    </div>
+    <${Erro} texto=${erro} />
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoConcluir(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="salvar-ajuste" onClick=${salvar}>Salvar novo valor</button>
+    </div>
+  </div>`;
+}
+
 function FContas({ estado, executar, agora }) {
   const [filtro, setFiltro] = useState('proximas');
+  const [ajustando, setAjustando] = useState(null);
   const [nova, setNova] = useState(false);
   const [erro, setErro] = useState(null);
   const [mensagem, setMensagem] = useState(null);
@@ -10194,19 +10643,19 @@ function FContas({ estado, executar, agora }) {
           <thead><tr><th>Vencimento</th><th>Fornecedor</th><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Situação</th><th>Ação</th></tr></thead>
           <tbody>${lista.map((c) => {
             const s = situacaoConta(c, hoje);
-            return html`<tr key=${c.id}>
+            return [html`<tr key=${c.id}>
               <td>${fmtDataCurta(c.vencimento)}</td>
               <td>${c.fornecedor}</td>
               <td>${c.descricao}${c.recorrente ? html` <${Etiqueta}>mensal<//>` : ''}<br /><small class="sub">${c.id} · ${c.boleto}</small></td>
               <td>${CATEGORIAS_DESPESA[c.categoria]}</td>
-              <td>${fmtReais(c.valor)}</td>
+              <td>${fmtReais(c.valor)}${(c.ajustes || []).length ? html`<br /><small class="sub">ajustado de ${fmtReais(c.ajustes[0].de)}</small>` : ''}</td>
               <td><${Etiqueta} tipo=${ETQ_SITUACAO_CONTA[s]}>${NOMES_SITUACAO_CONTA[s]}<//>${c.pagaEm ? html`<br /><small class="sub">em ${fmtDataCurta(isoDia(new Date(c.pagaEm)))}</small>` : ''}</td>
-              <td>${c.situacao === 'aberta' ? html`<button type="button" class="btn secundario" data-pagar=${c.id} onClick=${() => pagar(c.id)}>Pagar</button>` : html`<small class="sub">${c.comprovante}</small>`}</td>
-            </tr>`;
+              <td>${c.situacao === 'aberta' ? html`<div class="acoes"><button type="button" class="btn secundario" data-pagar=${c.id} onClick=${() => pagar(c.id)}>Pagar</button><button type="button" class="btn-link" data-ajustar=${c.id} onClick=${() => { setAjustando(c.id); setMensagem(null); }}>Ajustar valor</button></div>` : html`<small class="sub">${c.comprovante}</small>`}</td>
+            </tr>`, ajustando === c.id && html`<tr key=${`${c.id}-ajuste`}><td colspan="7"><${FormAjusteConta} conta=${c} executar=${executar} aoConcluir=${(t) => { setAjustando(null); if (t) setMensagem(t); }} /></td></tr>`];
           })}</tbody>
         </table></div>`
       : html`<${Vazio} texto="Nenhuma conta neste filtro." />`}
-    <small class="sub">O pagamento sai pela conta Asaas do condomínio, entra na despesa da categoria e na auditoria. Conta paga não se edita.</small>
+    <small class="sub">O pagamento sai pela conta Asaas do condomínio, entra na despesa da categoria e na auditoria. O valor pode ser ajustado até o pagamento, com motivo; conta paga não se edita.</small>
   </div>`;
 }
 
@@ -12724,7 +13173,7 @@ function SInicio({ estado, agora, executar }) {
   const pendentes = estado.reservas.filter((r) => r.status === 'pendente');
   const paradas = estado.encomendas.filter((e) => encomendaParada(e, agora));
   const alertas = alertasDocumentos(estado.documentos, isoDia(agora));
-  const vendedoresPendentes = estado.pessoas.filter((p) => p.vendedor === 'pendente');
+  const vendedoresPendentes = vendedoresPorUnidade(estado, ['pendente']);
   const pendCobranca = [...pendenciasCobranca(estado, isoDia(agora)), ...(liberado(estado.plano, 'contasPagar') ? alertasContas(estado, isoDia(agora)) : []), ...(liberado(estado.plano, 'prestacaoContas') ? alertasPrestacao(estado, isoDia(agora)) : [])];
   const comPrazo = liberado(estado.plano, 'notificacoesPrazo');
   const pendOperacao = [...(comPrazo ? [...alertasNotificacoes(estado, agora), ...alertasManutencao(estado, agora)] : []), ...(liberado(estado.plano, 'escala') ? alertasEscala(estado, agora) : []), ...(liberado(estado.plano, 'multasDefesa') ? alertasInfracoes(estado, isoDia(agora)) : []), ...alertasEnquetes(estado, agora)];
@@ -12755,7 +13204,7 @@ function SInicio({ estado, agora, executar }) {
           ${pendOperacao.map((p) => html`<li key=${p.chave}><a href=${p.href}>${p.texto}</a></li>`)}
           ${paradas.map((e) => html`<li key=${e.id}><a href="#sindico.encomendas">Encomenda parada: apto ${e.unidade}, chegou ${haQuanto(e.chegadaEm, agora)}</a></li>`)}
           ${alertas.map((a) => html`<li key=${a.documento.id}><a href="#sindico.documentos">${textoAlerta(a)}: ${a.documento.titulo}</a></li>`)}
-          ${vendedoresPendentes.map((p) => html`<li key=${`v${p.unidade}`}><a href="#sindico.vendas">Aprovar vendedor: ${p.nome}, apto ${p.unidade}</a></li>`)}
+          ${vendedoresPendentes.map((p) => html`<li key=${`v${p.unidade}`}><a href="#sindico.vendas">Aprovar vendedor: ${(p.pedidoVenda && p.pedidoVenda.nome) || p.nome}, apto ${p.unidade}</a></li>`)}
         </ul>`}
     <h2>Operação</h2>
     <div class="indicadores">
@@ -13097,10 +13546,15 @@ function SDetalheOcorrencia({ estado, executar, agora, oc }) {
   </section>`;
 }
 
-function SDocumentos({ estado, agora }) {
+function SDocumentos({ estado, agora, executar }) {
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState(null);
   const [historico, setHistorico] = useState(null);
+  const [editando, setEditando] = useState(null);
+  const [versao, setVersao] = useState(null);
+  const [mensagem, setMensagem] = useState(null);
+  const fechar = (texto) => { setEditando(null); setVersao(null); if (texto) setMensagem(texto); };
+  const abrirForm = (fn) => { setEditando(null); setVersao(null); setMensagem(null); fn(); };
   const alertas = alertasDocumentos(estado.documentos, isoDia(agora));
   const termo = busca.trim().toLowerCase();
   const docs = estado.documentos.filter((d) => !termo || d.titulo.toLowerCase().includes(termo) || d.pasta.toLowerCase().includes(termo));
@@ -13108,22 +13562,30 @@ function SDocumentos({ estado, agora }) {
   const doc = aberto ? estado.documentos.find((d) => d.id === aberto) : null;
   if (doc) return html`<section><${PrevDoc} documento=${doc} aoFechar=${() => setAberto(null)} /></section>`;
   return html`<section>
-    <h1>Documentos</h1>
+    <div class="linha-entre"><h1>Documentos</h1>${editando === null && html`<button type="button" class="btn primario" data-acao="novo-documento" onClick=${() => abrirForm(() => setEditando('novo'))}>Incluir documento</button>`}</div>
+    ${editando === 'novo' && html`<${FormDocumento} estado=${estado} documento=${null} executar=${executar} aoFechar=${fechar} />`}
+    <${Sucesso} texto=${mensagem} />
     ${alertas.length > 0 && html`<div class="alertas">${alertas.map((a) => html`<p key=${a.documento.id} class=${`alerta-doc faixa-${a.faixa}`}><strong>${textoAlerta(a)}</strong> · ${a.documento.titulo} (${fmtDataCurta(a.documento.vencimento)})</p>`)}</div>`}
     <div class="formulario"><${Campo} rotulo="Buscar documento"><input id="documentos-busca" type="search" value=${busca} onInput=${(ev) => setBusca(ev.target.value)} placeholder="Ex.: ata, AVCB, regimento" /><//></div>
     ${pastas.map((p) => html`<div key=${p}>
       <h2>${p}</h2>
       <ul class="lista-cartoes">${docs.filter((d) => d.pasta === p).map((d) => {
         const atual = d.versoes[d.versoes.length - 1];
+        if (editando === d.id) return html`<li key=${d.id}><${FormDocumento} estado=${estado} documento=${d} executar=${executar} aoFechar=${fechar} /></li>`;
         return html`<li key=${d.id} class="cartao">
           <div class="linha-entre"><button type="button" class="btn-link" onClick=${() => setAberto(d.id)}>${d.titulo}</button>${d.visibilidade === 'conselho' && html`<${Etiqueta}>Só conselho<//>`}</div>
-          <small class="sub">Vigente: versão ${atual.versao} de ${fmtDataCurta(atual.data)}${d.vencimento ? ` · vence em ${fmtDataCurta(d.vencimento)}` : ''}</small>
+          <small class="sub">Vigente: versão ${atual.versao} de ${fmtDataCurta(atual.data)}${atual.arquivo ? ` · ${atual.arquivo}` : ''}${d.vencimento ? ` · vence em ${fmtDataCurta(d.vencimento)}` : ''}</small>
+          <div class="acoes">
+            <button type="button" class="btn-link" data-editar-documento=${d.id} onClick=${() => abrirForm(() => setEditando(d.id))}>Editar</button>
+            <button type="button" class="btn-link" data-versao-documento=${d.id} onClick=${() => abrirForm(() => setVersao(d.id))}>Enviar nova versão</button>
+          </div>
+          ${versao === d.id && html`<${FormVersao} documento=${d} executar=${executar} aoFechar=${fechar} />`}
           ${d.versoes.length > 1 && html`<button type="button" class="btn-link" onClick=${() => setHistorico(historico === d.id ? null : d.id)}>${historico === d.id ? 'Ocultar histórico' : `Histórico (${d.versoes.length} versões)`}</button>`}
-          ${historico === d.id && html`<ul class="historico">${[...d.versoes].reverse().map((v) => html`<li key=${v.versao}>Versão ${v.versao} · ${fmtDataCurta(v.data)}</li>`)}</ul>`}
+          ${historico === d.id && html`<ul class="historico">${[...d.versoes].reverse().map((v) => html`<li key=${v.versao}>Versão ${v.versao} · ${fmtDataCurta(v.data)}${v.arquivo ? ` · ${v.arquivo}` : ''}</li>`)}</ul>`}
         </li>`;
       })}</ul>
     </div>`)}
-    ${!docs.length && html`<${Vazio} texto="Nenhum documento encontrado." />`}
+    ${!docs.length && html`<${Vazio} texto=${termo ? 'Nenhum documento encontrado.' : 'Nenhum documento ainda. Comece pela convenção e pelo regimento interno.'} />`}
   </section>`;
 }
 
@@ -13164,8 +13626,8 @@ function SVendas({ estado, executar, agora }) {
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState(null);
   const mes = isoDia(agora).slice(0, 7);
-  const pendentes = estado.pessoas.filter((p) => p.vendedor === 'pendente');
-  const vendedores = estado.pessoas.filter((p) => ['aprovado', 'suspenso'].includes(p.vendedor));
+  const pendentes = vendedoresPorUnidade(estado, ['pendente']);
+  const vendedores = vendedoresPorUnidade(estado, ['aprovado', 'suspenso']);
   const pedidosNoMes = (unidade) => estado.pedidos.filter((p) => (!unidade || p.vendedor === unidade) && isoDia(new Date(p.criadoEm)).slice(0, 7) === mes).length;
 
   function rodar(acao) {
@@ -13209,7 +13671,7 @@ function SVendas({ estado, executar, agora }) {
     <h2>Solicitações para vender</h2>
     ${pendentes.length
       ? html`<ul class="lista-cartoes">${pendentes.map((p) => html`<li key=${p.unidade} class="cartao">
-          <div class="linha-entre"><strong>${p.nome} · apto ${p.unidade}</strong><small class="sub">${fmtDataHora(p.pedidoVenda.em)}</small></div>
+          <div class="linha-entre"><strong>${p.pedidoVenda.nome || p.nome} · apto ${p.unidade}</strong><small class="sub">${fmtDataHora(p.pedidoVenda.em)}</small></div>
           <span>${p.pedidoVenda.texto}</span>
           ${caixaMotivo('recusar', p.unidade) || html`<div class="acoes">
             <button type="button" class="btn primario" data-acao=${`aprovar-vendedor-${p.unidade}`} onClick=${() => rodar((e) => aprovarVendedor(e, p.unidade))}>Aprovar</button>
@@ -13684,7 +14146,8 @@ function QrCodeReal({ texto, tamanho = 220 }) {
 
 function rascunhoPadrao() {
   return {
-    condominio: { nome: '', cnpj: '', cep: '', endereco: '', cidade: '', uf: 'SP', sindico: { nome: '', unidade: '', email: '', celular: '' }, plano: 'intermediario' },
+    chave: gerarChaveAcesso(),
+    condominio: { nome: '', cnpj: '', cep: '', endereco: '', cidade: '', uf: 'SP', sindico: { nome: '', unidade: '', email: '', celular: '' }, plano: TODOS_PLANOS ? 'intermediario' : PLANO_APRESENTACAO },
     geracao: { modo: 'gerador', blocos: '', andares: '4', porAndar: '4', somar: '100', primeiro: ['101', '102', '103', '104'], coberturaUltimo: false, csv: '' },
     unidades: [],
     csvMoradores: '',
@@ -13705,6 +14168,7 @@ function numeroImplantacao(texto) {
 function configDoRascunho(r) {
   return {
     id: r.idCondominio,
+    chave: r.chave || gerarChaveAcesso(),
     condominio: { ...r.condominio, sindico: { ...r.condominio.sindico, unidade: String(r.condominio.sindico.unidade || '').toUpperCase().replace(/\s+/g, '') } },
     unidades: r.unidades,
     moradores: r.moradores,
@@ -13773,7 +14237,7 @@ function PassoCondominio({ r, mudar }) {
       <${Campo} rotulo="Bairro"><input id="impl-bairro-condominio" value=${c.bairro || ''} onInput=${campo('bairro')} /><//>
       <${Campo} rotulo="Cidade"><input id="impl-cidade" value=${c.cidade} onInput=${campo('cidade')} /><//>
       <${Campo} rotulo="UF"><select id="impl-uf" value=${c.uf} onChange=${campo('uf')}>${UFS.map((u) => html`<option key=${u} value=${u}>${u}</option>`)}</select><//>
-      <${Campo} rotulo="Plano"><select id="impl-plano" value=${c.plano} onChange=${campo('plano')}>${PLANOS.map((p) => html`<option key=${p.id} value=${p.id}>${p.nome}</option>`)}</select><//>
+      ${TODOS_PLANOS && html`<${Campo} rotulo="Plano"><select id="impl-plano" value=${c.plano} onChange=${campo('plano')}>${PLANOS.map((p) => html`<option key=${p.id} value=${p.id}>${p.nome}</option>`)}</select><//>`}
     </div>
     <h2>Síndico</h2>
     <div class="edicao-anuncio">
@@ -13988,12 +14452,12 @@ function PassoAreas({ r, mudar }) {
 }
 
 function PassoDivulgacao({ r }) {
-  return html`<${DivulgacaoConvite} nome=${r.condominio.nome || 'Seu condomínio'} />`;
+  return html`<${DivulgacaoConvite} nome=${r.condominio.nome || 'Seu condomínio'} chave=${r.chave} />`;
 }
 
 // Cartaz com QR Code, link e mensagem do convite: na implantação e, depois, em Moradores do síndico.
-function DivulgacaoConvite({ nome }) {
-  const link = linkConvite(identificadorCondominio(nome));
+function DivulgacaoConvite({ nome, chave }) {
+  const link = linkConvite(identificadorCondominio(nome), chave);
   const mensagem = mensagemWhatsAppConvite(nome, link);
   const [copiado, setCopiado] = useState(null);
   function copiar(texto, rotulo) {
@@ -14061,7 +14525,7 @@ function TelaImplantacao({ rota, rascunho, aoSalvarRascunho, aoAtivar }) {
   return html`<section class="implantacao">
     <header class="linha-entre">
       <div><p class="protocolo">Implantação · passo ${indice + 1} de ${PASSOS_IMPLANTACAO.length}</p><h1>${PASSOS_IMPLANTACAO[indice][1]}</h1></div>
-      ${r.unidades.length > 0 && total !== null && html`<small class="sub">${r.unidades.length} unidades · plano ${PLANOS.find((p) => p.id === r.condominio.plano).nome}: ${fmtReais(total)}/mês</small>`}
+      ${r.unidades.length > 0 && total !== null && html`<small class="sub">${r.unidades.length} unidades · plano ${PLANOS.find((p) => p.id === r.condominio.plano).nome}: ${fmtReais(total)}/mês e implantação de ${fmtReais(faixaDePreco(r.unidades.length).implantacao)}</small>`}
     </header>
     <ol class="passos-implantacao">${PASSOS_IMPLANTACAO.map(([id, nome], i) => html`<li key=${id} class=${`${i === indice ? 'atual' : ''} ${r.concluidos.includes(id) ? 'feito' : ''}`}><a href=${`#implantacao.${id}`} aria-current=${i === indice ? 'step' : undefined}>${i + 1}. ${nome}</a></li>`)}</ol>
     <div class="cartao implantacao-corpo"><${Passo} r=${r} mudar=${mudar} /></div>
@@ -14201,7 +14665,7 @@ function SMoradores({ estado, executar }) {
     <h1>Moradores</h1>
     <p class="sub">Quem mora em cada unidade, a situação no app e o responsável financeiro, que só o síndico define.</p>
     <div class="acoes"><button type="button" class="btn secundario" data-acao="ver-convite" aria-expanded=${verConvite} onClick=${() => setVerConvite(!verConvite)}>${verConvite ? 'Fechar convite' : 'Convidar moradores (QR Code)'}</button></div>
-    ${verConvite && html`<div class="cartao"><${DivulgacaoConvite} nome=${estado.condominio.nome} /></div>`}
+    ${verConvite && html`<div class="cartao"><${DivulgacaoConvite} nome=${estado.condominio.nome} chave=${estado.condominio.chaveAcesso} /></div>`}
     <${Campo} rotulo="Buscar por unidade ou nome"><input id="busca-moradores" value=${busca} onInput=${(ev) => setBusca(ev.target.value)} /><//>
     <${Sucesso} texto=${mensagem} />
     ${unidades.length === 0 && html`<${Vazio} texto="Nenhuma unidade encontrada." />`}
@@ -14314,8 +14778,26 @@ function SConfiguracoes({ estado, executar }) {
       <label class="check"><input id="config-encomenda-qr" type="checkbox" checked=${atual.encomendaComQr} onChange=${(ev) => mudar('encomendaComQr', ev.target.checked, ev.target.checked ? 'A retirada de encomendas volta a pedir o QR Code ou o código.' : 'A retirada de encomendas não pede mais o QR Code.')} />
         <span><strong>Pedir QR Code na retirada</strong><small class="sub">Ligado: o morador mostra o QR Code (ou diz o código) e a portaria confere antes de entregar. Desligado: a portaria entrega conferindo a unidade e registra quem retirou.</small></span></label>
     </div>
+    ${estado.condominio.chaveAcesso && html`<${AcessoOutroAparelho} chave=${estado.condominio.chaveAcesso} />`}
     <${Sucesso} texto=${mensagem} />
   </section>`;
+}
+
+// Link com a chave de acesso: abre este condomínio, salvo no servidor, em outro celular ou computador.
+function AcessoOutroAparelho({ chave }) {
+  const link = `https://${CONTATO_COMERCIAL.site}/app?k=${chave}#sindico.inicio`;
+  const [copiado, setCopiado] = useState(false);
+  function copiar() {
+    const feito = () => setCopiado(true);
+    if (navigator.clipboard) navigator.clipboard.writeText(link).then(feito).catch(feito);
+    else feito();
+  }
+  return html`<div class="cartao pilha">
+    <h2>Abrir em outro aparelho</h2>
+    <p class="sub">Os dados deste condomínio ficam salvos no servidor do CondoFácil. Abra este link no celular ou em outro computador para continuar de onde parou. Quem tem o link vê os dados do condomínio: envie só para quem vai usar.</p>
+    <input id="config-link-acesso" readonly value=${link} onFocus=${(ev) => ev.target.select()} aria-label="Link para abrir em outro aparelho" />
+    <div class="acoes"><button type="button" class="btn secundario" data-acao="copiar-acesso" onClick=${copiar}>${copiado ? 'Link copiado' : 'Copiar link'}</button></div>
+  </div>`;
 }
 
 // ---- src/ui/colaboradores.js ----
@@ -14510,12 +14992,66 @@ function AreasComuns({ estado, executar }) {
   </div>`;
 }
 
+// ---- src/ui/documentos.js ----
+
+// Cadastro de documentos do síndico. O arquivo é simulado no protótipo: guarda só o nome escolhido.
+function FormDocumento({ estado, documento, executar, aoFechar }) {
+  const [form, setForm] = useState(() => ({
+    titulo: documento ? documento.titulo : '', pasta: documento ? documento.pasta : '', visibilidade: documento ? documento.visibilidade : 'todos',
+    vencimento: (documento && documento.vencimento) || '', arquivo: '',
+  }));
+  const [erro, setErro] = useState(null);
+  const campo = (chave) => (ev) => setForm({ ...form, [chave]: ev.target.files ? (ev.target.files[0] ? ev.target.files[0].name : '') : ev.target.value });
+  const pastas = [...new Set([...estado.documentos.map((d) => d.pasta), ...PASTAS_SUGERIDAS])];
+  function salvar() {
+    const r = executar((e) => (documento ? editarDocumento(e, documento.id, form, 'sindico') : incluirDocumento(e, form, 'sindico', new Date())));
+    if (r.erro) setErro(r.erro);
+    else aoFechar(documento ? `${form.titulo.trim()} atualizado.` : `${form.titulo.trim()} incluído em ${form.pasta.trim()}.`);
+  }
+  return html`<div class="cartao pilha formulario" id="form-documento">
+    <h2>${documento ? `Editar ${documento.titulo}` : 'Incluir documento'}</h2>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Título"><input id="doc-titulo" value=${form.titulo} onInput=${campo('titulo')} placeholder="Ex.: Ata da assembleia de novembro/2026" /><//>
+      <${Campo} rotulo="Pasta" dica="Escolha uma ou digite uma nova"><input id="doc-pasta" list="doc-pastas" value=${form.pasta} onInput=${campo('pasta')} placeholder="Ex.: Atas" /><datalist id="doc-pastas">${pastas.map((p) => html`<option key=${p} value=${p} />`)}</datalist><//>
+      <${Campo} rotulo="Quem pode ver"><select id="doc-visibilidade" value=${form.visibilidade} onChange=${campo('visibilidade')}>${Object.entries(VISIBILIDADES).map(([k, n]) => html`<option key=${k} value=${k}>${n}</option>`)}</select><//>
+      <${Campo} rotulo="Vencimento" dica="Opcional: AVCB, seguro, laudos"><input id="doc-vencimento" type="date" value=${form.vencimento} onInput=${campo('vencimento')} /><//>
+      ${!documento && html`<${Campo} rotulo="Arquivo" dica="PDF ou imagem"><input id="doc-arquivo" type="file" accept=".pdf,image/*" onChange=${campo('arquivo')} /><//>`}
+    </div>
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoFechar(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="salvar-documento" onClick=${salvar}>${documento ? 'Salvar alterações' : 'Incluir documento'}</button>
+    </div>
+    <${Erro} texto=${erro} />
+  </div>`;
+}
+
+function FormVersao({ documento, executar, aoFechar }) {
+  const [form, setForm] = useState({ arquivo: '', vencimento: '' });
+  const [erro, setErro] = useState(null);
+  function salvar() {
+    const r = executar((e) => novaVersaoDocumento(e, documento.id, form, 'sindico', new Date()));
+    if (r.erro) setErro(r.erro);
+    else aoFechar(`${documento.titulo}: versão ${documento.versoes.length + 1} publicada.`);
+  }
+  return html`<div class="pilha formulario" id=${`versao-${documento.id}`}>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Arquivo da nova versão"><input id="versao-arquivo" type="file" accept=".pdf,image/*" onChange=${(ev) => setForm({ ...form, arquivo: ev.target.files[0] ? ev.target.files[0].name : '' })} /><//>
+      ${documento.vencimento && html`<${Campo} rotulo="Novo vencimento" dica=${'Deixe vazio para manter o atual'}><input id="versao-vencimento" type="date" value=${form.vencimento} onInput=${(ev) => setForm({ ...form, vencimento: ev.target.value })} /><//>`}
+    </div>
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoFechar(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="salvar-versao" onClick=${salvar}>Publicar nova versão</button>
+    </div>
+    <${Erro} texto=${erro} />
+  </div>`;
+}
+
 // ---- src/ui/app.js ----
 
 const TELAS_PERFIL = { sindico: TelaSindico, morador: TelaMorador, portaria: TelaPortaria, zelador: TelaZelador, conselho: TelaConselho };
 const ultimaRota = {};
 // A montagem troca pelo dia e hora em que a página foi gerada.
-const VERSAO_PAGINA = "02/11 09:41";
+const VERSAO_PAGINA = "03/11 12:21";
 
 function estadoDeHoje() {
   const salvo = carregarEstado();
@@ -14554,6 +15090,10 @@ function App() {
   }, [estado]);
 
   CONDOMINIO_ATUAL.nome = estado.condominio.nome;
+
+  useEffect(() => {
+    if (!TODOS_PLANOS && estado.plano !== PLANO_APRESENTACAO) executar((e) => trocarPlano(e, PLANO_APRESENTACAO));
+  }, [estado.plano]);
 
   function guardarCondominios(mudanca) {
     setCondominios((c) => {
@@ -14646,6 +15186,98 @@ function App() {
     return () => clearInterval(t);
   }, [real, estado.condominio.id, telaFinanceira]);
 
+  // Condomínios criados ficam no servidor: cada mudança sobe (com espera curta) e a cada 10 s o app busca a versão mais nova.
+  const nuvem = useRef({ versoes: { ...(condominios.versoes || {}) }, timer: null, enviando: false, deNovo: false, doServidor: false, visto: null });
+  const [statusNuvem, setStatusNuvem] = useState(null);
+  const sincroniza = conexao.servidor && estado.origem === 'novo';
+
+  function guardarVersao(id, versao) {
+    nuvem.current.versoes[id] = versao;
+    guardarCondominios({ versoes: { ...nuvem.current.versoes } });
+  }
+
+  // Estado que veio do servidor: entra na tela sem voltar a subir.
+  function aplicarDoServidor(dados, versao) {
+    nuvem.current.doServidor = true;
+    guardarVersao(dados.condominio.id, versao);
+    estadoAtual.current = dados;
+    setEstado(dados);
+  }
+
+  async function enviarNuvem() {
+    const n = nuvem.current;
+    if (n.enviando) { n.deNovo = true; return; }
+    const atual = estadoAtual.current;
+    if (atual.origem !== 'novo' || !atual.condominio.chaveAcesso) return;
+    n.enviando = true;
+    setStatusNuvem('salvando');
+    try {
+      const r = await enviarCondominio(atual.condominio.chaveAcesso, n.versoes[atual.condominio.id] || 0, atual);
+      guardarVersao(atual.condominio.id, r.versao);
+      setStatusNuvem('salvo');
+    } catch (e) {
+      if (e instanceof ConflitoNuvem) {
+        if (estadoAtual.current.condominio.id === atual.condominio.id) aplicarDoServidor(e.dados, e.versao);
+        setSelo({ canal: 'Servidor', para: 'Este aparelho', texto: 'O condomínio foi alterado em outro aparelho. A tela mostra a versão mais recente: confira a sua última alteração.', chave: Date.now() });
+        setStatusNuvem('salvo');
+      } else setStatusNuvem('erro');
+    } finally {
+      n.enviando = false;
+      if (n.deNovo) { n.deNovo = false; enviarNuvem(); }
+    }
+  }
+
+  async function buscarNuvem() {
+    const atual = estadoAtual.current;
+    const n = nuvem.current;
+    if (atual.origem !== 'novo' || !atual.condominio.chaveAcesso || n.enviando || n.timer) return;
+    try {
+      const r = await baixarCondominio(atual.condominio.chaveAcesso);
+      if (estadoAtual.current.condominio.id === atual.condominio.id && r.versao > (n.versoes[atual.condominio.id] || 0) && !n.enviando && !n.timer) aplicarDoServidor(r.dados, r.versao);
+      setStatusNuvem('salvo');
+    } catch (e) {
+      // Ainda não está no servidor (criado antes desta versão): sobe agora, como novo.
+      if (e.status === 404) { guardarVersao(atual.condominio.id, 0); enviarNuvem(); }
+      else setStatusNuvem('erro');
+    }
+  }
+
+  // Sobe cada mudança do condomínio ativo; condomínios antigos ganham a chave de acesso na primeira vez.
+  useEffect(() => {
+    if (!sincroniza) return;
+    if (!estado.condominio.chaveAcesso) { executar((e) => ({ estado: { ...e, condominio: { ...e.condominio, chaveAcesso: gerarChaveAcesso() } } })); return; }
+    const visto = nuvem.current.visto;
+    nuvem.current.visto = estado;
+    if (nuvem.current.doServidor) { nuvem.current.doServidor = false; return; }
+    // Condomínio recém-aberto neste aparelho: primeiro busca o do servidor, não sobe nada.
+    if (!visto || visto.condominio.id !== estado.condominio.id) return;
+    clearTimeout(nuvem.current.timer);
+    nuvem.current.timer = setTimeout(() => { nuvem.current.timer = null; enviarNuvem(); }, 800);
+  }, [estado, sincroniza]);
+
+  useEffect(() => {
+    if (!sincroniza) return undefined;
+    buscarNuvem();
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') buscarNuvem(); }, 10000);
+    return () => clearInterval(t);
+  }, [sincroniza, estado.condominio.id]);
+
+  // Link do convite (ou "abrir em outro aparelho") com ?k=: baixa o condomínio e passa a usá-lo neste aparelho.
+  useEffect(() => {
+    if (!conexao.servidor) return;
+    const k = chaveDoEndereco();
+    if (!k) return;
+    baixarCondominio(k).then((r) => {
+      const dados = { ...r.dados, condominio: { ...r.dados.condominio, chaveAcesso: k } };
+      nuvem.current.doServidor = true;
+      nuvem.current.versoes[dados.condominio.id] = r.versao;
+      guardarCondominios({ ativo: dados.condominio.id, lista: { ...carregarCondominios().lista, [dados.condominio.id]: dados }, versoes: { ...nuvem.current.versoes } });
+      estadoAtual.current = dados;
+      setEstado(dados);
+      setGeracao((g) => g + 1);
+    }).catch(() => setSelo({ canal: 'Servidor', para: 'Este aparelho', texto: 'Não foi possível abrir este condomínio. Confira o link do convite.', chave: Date.now() }));
+  }, [conexao.servidor]);
+
   const Tela = TELAS_PERFIL[rota.perfil];
   return html`
     <header class="barra-demo">
@@ -14661,11 +15293,13 @@ function App() {
       </div>
       <div class="ver-como plano" role="group" aria-label="Plano">
         <span>Plano</span>
-        ${PLANOS.map((p) => html`<button type="button" key=${p.id} aria-pressed=${estado.plano === p.id} onClick=${() => executar((e) => trocarPlano(e, p.id))}>${p.nome}</button>`)}
+        ${!TODOS_PLANOS && html`<span class="plano-unico">Avançado</span>`}
+        ${TODOS_PLANOS && PLANOS.map((p) => html`<button type="button" key=${p.id} aria-pressed=${estado.plano === p.id} onClick=${() => executar((e) => trocarPlano(e, p.id))}>${p.nome}</button>`)}
         <button type="button" class="precos" aria-expanded=${mostrarPrecos} onClick=${() => setMostrarPrecos(!mostrarPrecos)}>Preços</button>
       </div>
       ${estado.origem !== 'novo' && html`<button type="button" class="reiniciar" onClick=${reiniciar}>Reiniciar demonstração</button>`}
       ${VERSAO_PAGINA !== '__VERSAO__' && html`<small class="versao-pagina">Versão de ${VERSAO_PAGINA}</small>`}
+      ${sincroniza && statusNuvem && html`<small class=${`status-nuvem nuvem-${statusNuvem}`} role="status">${{ salvando: 'Salvando…', salvo: 'Salvo no servidor', erro: 'Sem conexão: salvo só neste aparelho' }[statusNuvem]}</small>`}
       ${conexao.servidor && (conexao.codigo
         ? html`<span class="selo-conexao">Asaas sandbox conectado</span>`
         : html`<${ConectarPiloto} erro=${conexao.erro} aoConectar=${conectar} />`)}
@@ -14691,10 +15325,15 @@ function ConectarPiloto({ erro, aoConectar }) {
 }
 
 function PainelPrecos({ plano, unidades, aoFechar }) {
-  return html`<div class="painel-precos" role="dialog" aria-label="Preços por plano">
-    <div class="linha-entre"><strong>Preços para ${unidades} unidades · faixa de ${PRECO_BASE.faixa}</strong><button type="button" class="btn-link" onClick=${aoFechar}>Fechar</button></div>
-    <ul class="itens-sacola">${PLANOS.map((p) => html`<li key=${p.id} class=${p.id === plano ? 'plano-atual' : ''}><span>${p.nome} · ${p.multiplicador.toFixed(1).replace('.', ',')}x</span><strong>${fmtReais(mensalidade(p.id, unidades))}/mês</strong></li>`)}</ul>
-    <small class="sub">Implantação ${fmtReais(PRECO_BASE.implantacao)} · base de ${fmtReais(PRECO_BASE.porUnidade)} por unidade. As tarifas do Asaas por boleto ou Pix são do condomínio e aparecem à parte.</small>
+  const faixa = faixaDePreco(unidades);
+  return html`<div class="painel-precos" role="dialog" aria-label="Preços do plano Avançado">
+    <div class="linha-entre"><strong>Plano Avançado · ${unidades} unidades: ${fmtReais(mensalidade('avancado', unidades))}/mês</strong><button type="button" class="btn-link" onClick=${aoFechar}>Fechar</button></div>
+    <div class="tabela-rolagem"><table class="tabela">
+      <thead><tr><th>Unidades</th><th>Implantação</th><th>Mensalidade por unidade</th></tr></thead>
+      <tbody>${FAIXAS_PRECO.map((f) => html`<tr key=${f.rotulo} class=${f === faixa ? 'plano-atual' : ''}><td>${f.rotulo}</td><td>${fmtReais(f.implantacao)}</td><td>${fmtReais(f.porUnidade)}</td></tr>`)}</tbody>
+    </table></div>
+    ${TODOS_PLANOS && html`<ul class="itens-sacola">${PLANOS.map((p) => html`<li key=${p.id} class=${p.id === plano ? 'plano-atual' : ''}><span>${p.nome}</span><strong>${fmtReais(mensalidade(p.id, unidades))}/mês</strong></li>`)}</ul>`}
+    <small class="sub">Implantação de ${fmtReais(faixa.implantacao)}, paga uma vez. As tarifas do Asaas por boleto ou Pix são do condomínio e aparecem à parte.</small>
   </div>`;
 }
 

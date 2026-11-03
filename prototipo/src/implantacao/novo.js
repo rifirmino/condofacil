@@ -44,7 +44,7 @@ export function condominioNovo(config, agora) {
     condominio: {
       id: config.id || `cond-${identificador}-${agora.getTime().toString(36)}`, nome: c.nome.trim(), identificador, cnpj: apenasDigitos(c.cnpj), cep: apenasDigitos(c.cep), endereco: c.endereco || '', bairro: c.bairro || '', cidade: c.cidade || '', uf: c.uf || '',
       sindico, unidades: ids, unidadesInfo: Object.fromEntries(unidades.map((u) => [u.id, { bloco: u.bloco, andar: u.andar, tipo: u.tipo }])),
-      asaas: config.asaas || { situacao: 'pendente', ambiente: 'sandbox' }, criadoEm: agora.toISOString(),
+      asaas: config.asaas || { situacao: 'pendente', ambiente: 'sandbox' }, criadoEm: agora.toISOString(), chaveAcesso: config.chave || null,
     },
     pessoas,
     areas: (config.areas || []).map((id) => AREAS_MODELO[id]).filter(Boolean).map((a) => ({ ...a, vinculadas: [] })),

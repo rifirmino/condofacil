@@ -35,6 +35,28 @@ export function novaConta(estado, dados, perfil) {
   return { estado: comFinanceiro(estado, { contas: [...fin.contas, conta], proximaConta: fin.proximaConta + 1 }), id };
 }
 
+// Valor muda até o pagamento (juros, desconto, conta corrigida); o motivo e o valor anterior ficam na auditoria.
+export function ajustarConta(estado, id, dados, perfil, agora) {
+  const falha = guardaFinanceiro(estado, perfil, 'contasPagar');
+  if (falha) return erroFinanceiro(estado, falha);
+  const fin = estado.financeiro;
+  const conta = fin.contas.find((c) => c.id === id);
+  if (!conta) return erroFinanceiro(estado, 'Conta não encontrada');
+  if (conta.situacao === 'paga') return erroFinanceiro(estado, 'Conta paga não pode ser ajustada');
+  const valor = Math.round(dados.valor);
+  if (!(valor > 0)) return erroFinanceiro(estado, 'Informe o novo valor');
+  if (valor === conta.valor) return erroFinanceiro(estado, 'O valor é o mesmo da conta');
+  const motivo = String(dados.motivo || '').trim();
+  if (!motivo) return erroFinanceiro(estado, 'Informe o motivo do ajuste');
+  const ajuste = { de: conta.valor, para: valor, motivo, em: agora.toISOString() };
+  return {
+    estado: comFinanceiro(estado, {
+      contas: fin.contas.map((c) => (c.id === id ? { ...c, valor, ajustes: [...(c.ajustes || []), ajuste] } : c)),
+      auditoria: comAuditoria(estado, agora, 'Valor da conta ajustado', `${id} · ${conta.descricao} · de ${fmtReais(conta.valor)} para ${fmtReais(valor)} · ${motivo}`),
+    }),
+  };
+}
+
 export function pagarConta(estado, id, perfil, agora) {
   const falha = guardaFinanceiro(estado, perfil, 'contasPagar');
   if (falha) return erroFinanceiro(estado, falha);
@@ -47,7 +69,8 @@ export function pagarConta(estado, id, perfil, agora) {
   let proximaConta = fin.proximaConta;
   let seguinte = null;
   if (conta.recorrente) {
-    seguinte = { ...conta, id: idConta(proximaConta), vencimento: mesmoDiaDoMes(conta.vencimento, 1), situacao: 'aberta', pagaEm: null, comprovante: null, boleto: `boleto-${idConta(proximaConta)}.pdf` };
+    // O ajuste vale só para esta conta: a do mês seguinte volta ao valor original.
+    seguinte = { ...conta, id: idConta(proximaConta), valor: conta.ajustes ? conta.ajustes[0].de : conta.valor, ajustes: undefined, vencimento: mesmoDiaDoMes(conta.vencimento, 1), situacao: 'aberta', pagaEm: null, comprovante: null, boleto: `boleto-${idConta(proximaConta)}.pdf` };
     contas = [...contas, seguinte];
     proximaConta += 1;
   }

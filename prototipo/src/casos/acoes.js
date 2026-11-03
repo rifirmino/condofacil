@@ -4,6 +4,7 @@ import { solicitarReserva, aprovarReserva, recusarReserva, cancelarReserva, regi
 import { igual, AGORA_TESTE } from './afirmar.js';
 import { configuracoes, salvarConfiguracoes } from '../configuracoes.js';
 import { salvarArea, alternarArea, areasAtivas } from '../areas/acoes.js';
+import { incluirDocumento, editarDocumento, novaVersaoDocumento } from '../documentos/acoes.js';
 
 const PEDIDO_SALAO = { areaId: 'salao', unidade: '302', data: '2026-10-15', inicio: 13, fim: 18, convidados: [], aceiteTermo: true };
 
@@ -220,6 +221,25 @@ export const CASOS_ACOES = [
       igual([editada.tipo, editada.horaInicio, editada.horaFim, 'periodos' in editada, areaPorId(porHora, 'salao').vinculadas, porHora.areas.length], ['hora', 9, 21, false, ['churrasqueira'], e.areas.length + 1]);
       const fora = alternarArea(porHora, r.id, 'sindico');
       igual([fora.ativa, areasAtivas(fora.estado).some((a) => a.id === r.id), podeReservar(fora.estado, { ...pedido, inicio: 10, fim: 11 }, AGORA_TESTE).motivo, alternarArea(fora.estado, r.id, 'sindico').ativa], [false, false, 'Área desativada pelo síndico', true]);
+    },
+  },
+  {
+    nome: 'documentos: síndico inclui, edita e envia nova versão',
+    rodar() {
+      const e = dadosIniciais(AGORA_TESTE);
+      const dados = { titulo: 'Ata de novembro', pasta: 'Atas', visibilidade: 'todos', vencimento: '', arquivo: 'C:/fakepath/ata-nov.pdf' };
+      igual(incluirDocumento(e, dados, 'morador', AGORA_TESTE).erro, 'Somente o síndico pode incluir documentos');
+      igual(incluirDocumento(e, { ...dados, titulo: ' ' }, 'sindico', AGORA_TESTE).erro, 'Informe o título do documento');
+      igual(incluirDocumento(e, { ...dados, pasta: '' }, 'sindico', AGORA_TESTE).erro, 'Escolha ou digite a pasta');
+      const r = incluirDocumento(e, dados, 'sindico', AGORA_TESTE);
+      const doc = acharPorId(r.estado.documentos, r.id);
+      igual([doc.pasta, doc.versoes[0].arquivo, doc.vencimento, r.notificacao.para], ['Atas', 'ata-nov.pdf', undefined, 'Moradores']);
+      const ed = editarDocumento(r.estado, r.id, { ...dados, visibilidade: 'conselho', vencimento: '2027-01-10' }, 'sindico');
+      igual([acharPorId(ed.estado.documentos, r.id).visibilidade, acharPorId(ed.estado.documentos, r.id).vencimento], ['conselho', '2027-01-10']);
+      igual(novaVersaoDocumento(ed.estado, r.id, { arquivo: '' }, 'sindico', AGORA_TESTE).erro, 'Escolha o arquivo da nova versão');
+      const v = novaVersaoDocumento(ed.estado, r.id, { arquivo: 'ata-nov-v2.pdf', vencimento: '2028-01-10' }, 'sindico', AGORA_TESTE);
+      const final = acharPorId(v.estado.documentos, r.id);
+      igual([final.versoes.length, final.versoes[1].arquivo, final.vencimento, v.notificacao.para], [2, 'ata-nov-v2.pdf', '2028-01-10', 'Conselho']);
     },
   },
 ];

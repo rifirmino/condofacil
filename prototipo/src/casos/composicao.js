@@ -4,6 +4,8 @@ import { previaCompetencia } from '../cobranca/regras.js';
 import { editarItemPrevia } from '../cobranca/acoes.js';
 import { montarVersao, simularComposicao, mudancasDaUnidade, alertasComposicao, primeiraNaoEmitida, versoesAgendadas } from '../cobranca/composicao.js';
 import { novaComposicao, cancelarComposicao, criarTaxaExtra, encerrarTaxaExtra } from '../cobranca/acoes-composicao.js';
+import { lancarAgua, removerAgua } from '../cobranca/agua.js';
+import { aguaDaUnidade } from '../cobranca/agua-regras.js';
 import { igual, AGORA_FASE2 } from './afirmar.js';
 
 const ATA_TESTE = 'AGE de 15/10/2026';
@@ -106,6 +108,35 @@ export const CASOS_COMPOSICAO = [
       const tx2 = encerrarTaxaExtra(enc.estado, 'TX-002', 'Cancelada na AGE', 'sindico', AGORA_FASE2).estado;
       igual(tx2.financeiro.composicao.extras[1].ultimaCompetencia, null);
       igual(mudancasDaUnidade(tx2, '302', '2026-10-19').map((l) => l.texto), ['A taxa Pintura da fachada foi encerrada; a última parcela foi a de outubro de 2026', 'A taxa Troca dos elevadores foi cancelada antes da primeira parcela']);
+    },
+  },
+  {
+    nome: 'composição: rateio da água igual, por fração e pelo hidrômetro',
+    rodar() {
+      const e = dadosIniciais(AGORA_FASE2);
+      const fin = e.financeiro;
+      const comp = primeiraNaoEmitida(fin);
+      const unidades = Object.keys(fin.unidades);
+      const base = { competencia: comp, valor: 640000, metodo: 'igual' };
+      igual(lancarAgua(e, base, 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
+      igual(lancarAgua(e, { ...base, valor: 0 }, 'sindico', AGORA_FASE2).erro, 'Informe o valor da conta de água');
+      igual(lancarAgua(e, { ...base, competencia: fin.vigente }, 'sindico', AGORA_FASE2).erro.startsWith('Lance a água a partir da cobrança de'), true);
+      const igualR = lancarAgua(e, base, 'sindico', AGORA_FASE2);
+      const linha = (est, u) => previaCompetencia(est, comp).linhas.find((l) => l.unidade === u);
+      igual(linha(igualR.estado, unidades[0]).itens.at(-1), { tipo: 'agua', descricao: 'Água', valor: Math.round(640000 / unidades.length) });
+      const fr = lancarAgua(e, { ...base, metodo: 'fracao' }, 'sindico', AGORA_FASE2);
+      igual(aguaDaUnidade(fr.estado.financeiro, unidades[0], comp), Math.round(640000 * fin.unidades[unidades[0]].fracao));
+      const leituras = Object.fromEntries(unidades.map((u, n) => [u, n === 0 ? '30' : '10']));
+      const hid = { ...base, metodo: 'hidrometro', areasComunsPct: '10', leituras };
+      igual(lancarAgua(e, { ...hid, leituras: { ...leituras, [unidades[1]]: '' } }, 'sindico', AGORA_FASE2).erro, `Informe o consumo da unidade ${unidades[1]}`);
+      igual(lancarAgua(e, { ...hid, areasComunsPct: '60' }, 'sindico', AGORA_FASE2).erro, 'A parte das áreas comuns deve ser de 0% a 50%');
+      const h = lancarAgua(e, hid, 'sindico', AGORA_FASE2);
+      const total = 30 + 10 * (unidades.length - 1);
+      const esperado = (m3) => Math.round(64000 / unidades.length + (576000 * m3) / total);
+      igual([aguaDaUnidade(h.estado.financeiro, unidades[0], comp), aguaDaUnidade(h.estado.financeiro, unidades[1], comp)], [esperado(30), esperado(10)]);
+      igual(linha(h.estado, unidades[0]).itens.at(-1).descricao, 'Água · 30 m³');
+      const sem = removerAgua(h.estado, comp, 'sindico', AGORA_FASE2);
+      igual([linha(sem.estado, unidades[0]).itens.some((i) => i.tipo === 'agua'), sem.estado.financeiro.auditoria.at(-1).acao], [false, 'Conta de água removida']);
     },
   },
 ];

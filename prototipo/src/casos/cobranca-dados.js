@@ -1,5 +1,5 @@
 import { dadosIniciais } from '../dados.js';
-import { liberado, planoMinimo, mensalidade } from '../planos.js';
+import { liberado, planoMinimo, mensalidade, faixaDePreco } from '../planos.js';
 import { igual, AGORA_FASE2 } from './afirmar.js';
 
 function financeiroTeste() {
@@ -62,7 +62,8 @@ export const CASOS_COBRANCA_DADOS = [
     nome: 'planos: recursos e preços',
     rodar() {
       igual([liberado('basico', 'cobranca'), liberado('basico', 'dashboardCompleto'), liberado('intermediario', 'dashboardCompleto'), liberado('intermediario', 'orcadoRealizado'), liberado('avancado', 'orcadoRealizado')], [true, false, true, false, true]);
-      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32)], [31680, 47520, 69696]);
+      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32), mensalidade('avancado', 8), mensalidade('avancado', 500)], [21673, 32509, 47680, 15920, 245000]);
+      igual([faixaDePreco(29).rotulo, faixaDePreco(30).implantacao, faixaDePreco(499).porUnidade, faixaDePreco(500).rotulo], ['10 a 29', 44700, 890, '500 ou mais']);
       igual([planoMinimo('notificacaoFormal').nome, dadosIniciais(AGORA_FASE2).plano], ['Avançado', 'intermediario']);
     },
   },

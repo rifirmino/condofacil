@@ -1,5 +1,5 @@
 import { dadosIniciais, SINDICO } from '../dados.js';
-import { fmtCentavos, lerPreco, podePublicar, anunciosVisiveis, podeAdicionar, sacolaPorVendedor, validarAnuncio, acoesPedido, painelVendas, destinatariosOfertas } from '../vendas/regras.js';
+import { fmtCentavos, lerPreco, podePublicar, anunciosVisiveis, podeAdicionar, sacolaPorVendedor, validarAnuncio, acoesPedido, painelVendas, destinatariosOfertas, vendedoresPorUnidade } from '../vendas/regras.js';
 import { trocarMorador, alternarOfertas, pedirParaVender, aprovarVendedor, recusarVendedor, suspenderVendedor, reativarVendedor, publicarAnuncio, editarAnuncio, ocultarAnuncio, mostrarAnuncio, adicionarASacola, fecharPedido, aceitarPedido, recusarPedido, marcarEntregue, marcarPago, cancelarPedido, enviarMensagem } from '../vendas/acoes.js';
 import { igual, AGORA_TESTE } from './afirmar.js';
 
@@ -232,6 +232,19 @@ export const CASOS_VENDAS = [
       igual(publicarAnuncio(aprovado.estado, '302', { ...ANUNCIO_BOLO, preco: 0 }, AGORA_TESTE).erro, 'Preço precisa ser maior que zero');
       const r = publicarAnuncio(aprovado.estado, '302', ANUNCIO_BOLO, AGORA_TESTE);
       igual([r.id, r.notificacao.para, anunciosVisiveis(r.estado)[0].id], ['a4', '9 moradores que aceitam ofertas', 'a4']);
+    },
+  },
+  {
+    nome: 'vendas: apto com duas pessoas gera um só pedido para o síndico',
+    rodar() {
+      const base = dadosIniciais(AGORA_TESTE);
+      const titular = base.pessoas.find((p) => p.unidade === '302');
+      const e = { ...base, pessoas: [...base.pessoas, { ...titular, id: 'p-302-b', nome: 'Bruno Souza' }] };
+      const pedido = pedirParaVender(e, '302', 'Bolos caseiros', AGORA_TESTE);
+      const do302 = (est, sit) => vendedoresPorUnidade(est, sit).filter((p) => p.unidade === '302');
+      igual(do302(pedido.estado, ['pendente']).map((p) => p.pedidoVenda.nome), [titular.nome]);
+      const aprovado = aprovarVendedor(pedido.estado, '302');
+      igual([do302(aprovado.estado, ['pendente']).length, do302(aprovado.estado, ['aprovado', 'suspenso']).length], [0, 1]);
     },
   },
   {

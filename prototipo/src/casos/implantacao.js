@@ -1,4 +1,4 @@
-import { cpfValido, fmtCpf, enderecoDoViaCep, gerarUnidades, sugestaoPrimeiroAndar, lerCsvUnidades, lerCsvMoradores, fracoesDasUnidades, identificadorCondominio, linkConvite, validarCondominio, mensagemWhatsAppConvite } from '../implantacao/regras.js';
+import { cpfValido, fmtCpf, enderecoDoViaCep, gerarUnidades, sugestaoPrimeiroAndar, lerCsvUnidades, lerCsvMoradores, fracoesDasUnidades, identificadorCondominio, linkConvite, gerarChaveAcesso, validarCondominio, mensagemWhatsAppConvite } from '../implantacao/regras.js';
 import { condominioNovo } from '../implantacao/novo.js';
 import { indicadoresSindico, alertasDocumentos, destinatarios, comunicadosDaUnidade, horariosDaArea } from '../regras.js';
 import { indicadoresFinanceiros, devedores, previaCompetencia, proximaCompetencia, serieReceitasDespesas, tituloSerie, pendentesDaRegua } from '../cobranca/regras.js';
@@ -105,7 +105,8 @@ export const CASOS_IMPLANTACAO = [
       const f = fracoesDasUnidades(unidades, { A: 50000, cobertura: 75000 });
       const soma = Object.values(f).reduce((s, x) => s + x, 0);
       igual([Math.abs(soma - 1) < 1e-9, f['102A'] < f['401A'], Math.round((f['401A'] / f['102A']) * 10) / 10], [true, true, 1.5]);
-      igual([identificadorCondominio('Residencial Ipê Amarelo'), linkConvite('residencial-teste')], ['residencial-ipe-amarelo', 'https://condofacil.cloud/c/residencial-teste']);
+      igual([identificadorCondominio('Residencial Ipê Amarelo'), linkConvite('residencial-teste'), linkConvite('residencial-teste', 'abc')], ['residencial-ipe-amarelo', 'https://condofacil.cloud/c/residencial-teste', 'https://condofacil.cloud/c/residencial-teste?k=abc']);
+      igual(/^[A-Za-z0-9_-]{32}$/.test(gerarChaveAcesso()), true);
       const base = configTeste().condominio;
       igual([validarCondominio({ ...base, nome: ' ' }), validarCondominio({ ...base, cnpj: '123' }), validarCondominio({ ...base, sindico: { nome: '' } }), validarCondominio(base)], ['Informe o nome do condomínio', 'O CNPJ deve ter 14 dígitos', 'Informe o nome do síndico', null]);
       igual(mensagemWhatsAppConvite('Residencial Teste', linkConvite('residencial-teste')).includes('https://condofacil.cloud/c/residencial-teste'), true);

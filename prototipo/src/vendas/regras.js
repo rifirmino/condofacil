@@ -27,6 +27,12 @@ export function pessoaDaUnidade(estado, unidade) {
   return daUnidade.find((p) => p.id === estado.pessoaAtual) || daUnidade.find((p) => !p.situacao || p.situacao === 'ativo') || daUnidade[0];
 }
 
+// A loja é do apartamento: a situação de vendedor vale para todos da unidade, e o síndico vê uma linha por apto.
+export function vendedoresPorUnidade(estado, situacoes) {
+  const vistos = new Set();
+  return estado.pessoas.filter((p) => situacoes.includes(p.vendedor) && !vistos.has(p.unidade) && vistos.add(p.unidade));
+}
+
 export function nomeVizinho(estado, unidade) {
   const p = pessoaDaUnidade(estado, unidade);
   return p ? p.nome : `Apto ${unidade}`;

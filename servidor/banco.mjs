@@ -1,9 +1,10 @@
-// Dados que o Asaas exige guardar no servidor. A memória serve aos testes; o MySQL, à Hostinger.
+// Dados que o Asaas exige guardar no servidor e o estado de cada condomínio criado. A memória serve aos testes; o MySQL, à Hostinger.
 export function bancoEmMemoria() {
   const condominios = new Map();
   const clientes = new Map();
   const cobrancas = new Map();
   const eventos = new Set();
+  const estados = new Map();
   const chaveCliente = (c, u, cpf) => `${c}|${u}|${cpf}`;
   return {
     async preparar() {},
@@ -16,6 +17,14 @@ export function bancoEmMemoria() {
     async listarCobrancas(cond, comp) { return [...cobrancas.values()].filter((c) => c.condominioId === cond && (!comp || c.competencia === comp)); },
     async atualizarCobranca(ref, m) { const c = cobrancas.get(ref); if (c) cobrancas.set(ref, { ...c, ...m }); },
     async registrarEvento(e) { if (eventos.has(e.id)) return false; eventos.add(e.id); return true; },
+    async obterEstado(hash) { const e = [...estados.values()].find((x) => x.hash === hash); return e ? { ...e } : null; },
+    async criarEstado(e) { if (estados.has(e.id)) return false; estados.set(e.id, { ...e, versao: 1 }); return true; },
+    async atualizarEstado(hash, versao, dados) {
+      const e = [...estados.values()].find((x) => x.hash === hash);
+      if (!e || e.versao !== versao) return false;
+      estados.set(e.id, { ...e, dados, versao: versao + 1 });
+      return true;
+    },
   };
 }
 
@@ -23,6 +32,7 @@ const TABELAS = [
   'CREATE TABLE IF NOT EXISTS condominios (id VARCHAR(80) PRIMARY KEY, nome VARCHAR(160) NOT NULL, cnpj VARCHAR(14), wallet_id VARCHAR(80), api_key_cifrada TEXT, situacao VARCHAR(20), criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)',
   'CREATE TABLE IF NOT EXISTS clientes (condominio_id VARCHAR(80) NOT NULL, unidade VARCHAR(20) NOT NULL, cpf VARCHAR(14) NOT NULL, asaas_id VARCHAR(40) NOT NULL, PRIMARY KEY (condominio_id, unidade, cpf))',
   'CREATE TABLE IF NOT EXISTS cobrancas (referencia VARCHAR(140) PRIMARY KEY, condominio_id VARCHAR(80) NOT NULL, competencia CHAR(7) NOT NULL, unidade VARCHAR(20) NOT NULL, asaas_id VARCHAR(40), valor INT NOT NULL, vencimento DATE NOT NULL, situacao VARCHAR(20) NOT NULL, pago_em VARCHAR(30), forma VARCHAR(20), fatura_url TEXT, boleto_url TEXT, pix_copia_cola TEXT, pix_imagem MEDIUMTEXT, INDEX (condominio_id, competencia))',
+  'CREATE TABLE IF NOT EXISTS estados (id VARCHAR(120) PRIMARY KEY, chave_hash CHAR(64) NOT NULL UNIQUE, versao INT NOT NULL, dados LONGTEXT NOT NULL, atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)',
   'CREATE TABLE IF NOT EXISTS eventos (id VARCHAR(80) PRIMARY KEY, tipo VARCHAR(60), asaas_pagamento VARCHAR(40), recebido_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)',
 ];
 const COLUNAS_COBRANCA = { referencia: 'referencia', condominioId: 'condominio_id', competencia: 'competencia', unidade: 'unidade', asaasId: 'asaas_id', valor: 'valor', vencimento: 'vencimento', situacao: 'situacao', pagoEm: 'pago_em', forma: 'forma', faturaUrl: 'fatura_url', boletoUrl: 'boleto_url', pixCopiaCola: 'pix_copia_cola', pixImagem: 'pix_imagem' };
@@ -64,6 +74,19 @@ export async function bancoMysql(config) {
     },
     async registrarEvento(e) {
       const r = await q('INSERT IGNORE INTO eventos (id, tipo, asaas_pagamento) VALUES (?, ?, ?)', [e.id, e.tipo, e.asaasPagamento]);
+      return r.affectedRows === 1;
+    },
+    async obterEstado(hash) {
+      const [l] = await q('SELECT id, chave_hash, versao, dados FROM estados WHERE chave_hash = ?', [hash]);
+      return l ? { id: l.id, hash: l.chave_hash, versao: l.versao, dados: l.dados } : null;
+    },
+    async criarEstado(e) {
+      const r = await q('INSERT IGNORE INTO estados (id, chave_hash, versao, dados) VALUES (?, ?, 1, ?)', [e.id, e.hash, e.dados]);
+      return r.affectedRows === 1;
+    },
+    // Só grava se ninguém gravou antes (versão igual): dois aparelhos não se sobrescrevem sem saber.
+    async atualizarEstado(hash, versao, dados) {
+      const r = await q('UPDATE estados SET dados = ?, versao = versao + 1 WHERE chave_hash = ? AND versao = ?', [dados, hash, versao]);
       return r.affectedRows === 1;
     },
   };

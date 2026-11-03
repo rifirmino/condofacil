@@ -1,6 +1,7 @@
 // Constantes e dados iniciais da cobrança (fase 2). Tudo relativo a "hoje": a competência vigente venceu há 9 dias.
 import { somarDias, somarMes } from '../datas.js';
 import { contasIniciais, balancetesIniciais, mesDoInstante } from '../financeiro/dados.js';
+import { itemAgua } from './agua-regras.js';
 
 export const ETAPAS_REGUA = [
   { id: 'antes5', dias: -5, nome: '5 dias antes', acao: 'Lembrete com link e Pix', canais: ['App', 'WhatsApp'] },
@@ -88,6 +89,8 @@ export function itensBase(fin, unidade, competencia) {
     const p = parcelaDe(x, competencia);
     if (p) itens.push({ tipo: 'extra', descricao: `${x.descricao} (parcela ${p}/${x.parcelas})`, valor: valorExtraDe(fin, x, unidade) });
   });
+  const agua = itemAgua(fin, unidade, competencia);
+  if (agua) itens.push(agua);
   return itens;
 }
 

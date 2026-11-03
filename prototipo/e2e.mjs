@@ -185,7 +185,7 @@ const ROTEIROS = {
   async cobrancaPlanos() {
     await clicar('Básico');
     await irPara('#sindico.inicio');
-    await esperarTexto('Disponível no plano Intermediário (+R$ 158,40/mês)');
+    await esperarTexto('Disponível no plano Intermediário (+R$ 108,36/mês)');
     await clicar('Avançado');
     await esperarTexto('Orçado × realizado');
     await clicar('Intermediário');

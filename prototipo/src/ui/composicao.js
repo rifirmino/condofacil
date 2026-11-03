@@ -8,6 +8,8 @@ import { liberado } from '../planos.js';
 import { somarMes, nomeMes, fmtDataCurta } from '../datas.js';
 import { Campo, Erro, Sucesso, Vazio, Etiqueta } from './comum.js';
 import { Bloqueado } from './financeiro-sindico.js';
+import { METODOS_AGUA, lancamentosAgua, ultimoMetodoAgua, aguaDaUnidade } from '../cobranca/agua-regras.js';
+import { lancarAgua, removerAgua } from '../cobranca/agua.js';
 
 // Aba "Taxa e reajustes" do síndico e o cartão "Mudanças na sua taxa" do morador.
 function mesesAFrente(fin) {
@@ -170,6 +172,73 @@ function ItemTaxaExtra({ estado, extra, executar, aoConcluir }) {
   </li>`;
 }
 
+// Conta de água: lançada na competência em que será cobrada, com o método de rateio escolhido a cada lançamento.
+function FormAgua({ estado, executar, aoConcluir }) {
+  const fin = estado.financeiro;
+  const unidades = Object.keys(fin.unidades);
+  const [form, setForm] = useState({ competencia: primeiraNaoEmitida(fin), referencia: '', valor: '', metodo: ultimoMetodoAgua(fin), areasComunsPct: '10', leituras: {} });
+  const [erro, setErro] = useState(null);
+  const campo = (chave) => (ev) => { const v = ev.target.value; setForm((f) => ({ ...f, [chave]: v })); };
+  const leitura = (u) => (ev) => { const v = ev.target.value; setForm((f) => ({ ...f, leituras: { ...f.leituras, [u]: v } })); };
+  const valor = lerPreco(form.valor);
+  const numero = (t) => Number(String(t ?? '').replace(',', '.')) || 0;
+  // Prévia do rateio com o que já foi digitado.
+  const simulado = valor > 0 && {
+    ...fin,
+    agua: { lancamentos: { [form.competencia]: { valor, metodo: form.metodo, areasComunsPct: numero(form.areasComunsPct), leituras: Object.fromEntries(unidades.map((u) => [u, numero(form.leituras[u])])) } } },
+  };
+  function salvar() {
+    const r = executar((e) => lancarAgua(e, { ...form, valor }, 'sindico', new Date()));
+    setErro(r.erro || null);
+    if (!r.erro) aoConcluir(`Água lançada na cobrança de ${nomeMes(form.competencia)}.${textoDesfeitos(r.desfeitos)}`);
+  }
+  return html`<div class="cartao pilha formulario" id="form-agua">
+    <strong>Lançar conta de água</strong>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Cobrar na competência"><select id="agua-competencia" value=${form.competencia} onChange=${campo('competencia')}>${mesesAFrente(fin).map((m) => html`<option key=${m} value=${m}>${nomeMes(m)}</option>`)}</select><//>
+      <${Campo} rotulo="Referência" dica="Opcional"><input id="agua-referencia" value=${form.referencia} onInput=${campo('referencia')} placeholder="Ex.: conta de outubro" /><//>
+      <${Campo} rotulo="Valor da conta (R$)"><input id="agua-valor" inputmode="decimal" value=${form.valor} onInput=${campo('valor')} placeholder="Ex.: 6.400,00" /><//>
+      <${Campo} rotulo="Como dividir"><select id="agua-metodo" value=${form.metodo} onChange=${campo('metodo')}>${Object.entries(METODOS_AGUA).map(([k, n]) => html`<option key=${k} value=${k}>${n}</option>`)}</select><//>
+      ${form.metodo === 'hidrometro' && html`<${Campo} rotulo="Parte das áreas comuns (%)" dica="Dividida igual; o resto vai pelo consumo"><input id="agua-areas-comuns" inputmode="decimal" value=${form.areasComunsPct} onInput=${campo('areasComunsPct')} /><//>`}
+    </div>
+    ${(form.metodo === 'hidrometro' || simulado) && html`<div class="tabela-rolagem"><table class="tabela">
+      <thead><tr><th>Unidade</th>${form.metodo === 'hidrometro' && html`<th>Consumo (m³)</th>`}<th>Valor da água</th></tr></thead>
+      <tbody>${unidades.map((u) => html`<tr key=${u}>
+        <td>${u}</td>
+        ${form.metodo === 'hidrometro' && html`<td><input id=${`agua-m3-${u}`} class="campo-curto" inputmode="decimal" value=${form.leituras[u] ?? ''} onInput=${leitura(u)} aria-label=${`Consumo da unidade ${u} em m³`} /></td>`}
+        <td>${simulado ? fmtReais(aguaDaUnidade(simulado, u, form.competencia)) : '—'}</td>
+      </tr>`)}</tbody>
+    </table></div>`}
+    <${Erro} texto=${erro} />
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoConcluir(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="lancar-agua" onClick=${salvar}>Lançar na cobrança</button>
+    </div>
+  </div>`;
+}
+
+function SecaoAgua({ estado, executar, abrindo, abrir, concluir, setErro, setMensagem }) {
+  const fin = estado.financeiro;
+  const lista = Object.entries(lancamentosAgua(fin)).sort(([a], [b]) => b.localeCompare(a));
+  const p = primeiraNaoEmitida(fin);
+  function remover(competencia) {
+    const r = executar((e) => removerAgua(e, competencia, 'sindico', new Date()));
+    setErro(r.erro || null);
+    setMensagem(r.erro ? null : `Água da cobrança de ${nomeMes(competencia)} removida.`);
+  }
+  return html`<div class="pilha">
+    <div class="linha-entre"><h2>Rateio da água</h2><button type="button" class="btn secundario" data-acao="nova-agua" aria-expanded=${abrindo === 'agua'} onClick=${() => abrir('agua')}>Lançar conta de água</button></div>
+    ${abrindo === 'agua' && html`<${FormAgua} estado=${estado} executar=${executar} aoConcluir=${(t) => (t ? concluir(t) : abrir('agua'))} />`}
+    ${lista.length
+      ? html`<ul class="m-lista">${lista.map(([competencia, l]) => html`<li key=${competencia} class="cartao" data-agua=${competencia}>
+          <div class="linha-entre"><strong>Cobrança de ${nomeMes(competencia)}${l.referencia ? ` · ${l.referencia}` : ''}</strong>${competencia >= p ? html`<${Etiqueta} tipo="info">Entra na próxima emissão<//>` : html`<${Etiqueta} tipo="ok">Cobrada<//>`}</div>
+          <span>${fmtReais(l.valor)} · ${METODOS_AGUA[l.metodo].toLowerCase()}${l.metodo === 'hidrometro' && l.areasComunsPct ? ` (${String(l.areasComunsPct).replace('.', ',')}% áreas comuns)` : ''}</span>
+          ${competencia >= p && html`<div class="acoes"><button type="button" class="btn-link" onClick=${() => remover(competencia)}>Remover</button></div>`}
+        </li>`)}</ul>`
+      : html`<${Vazio} texto="Nenhuma conta de água lançada. Ela entra como item separado no boleto de cada unidade." />`}
+  </div>`;
+}
+
 export function CTaxas({ estado, executar }) {
   const fin = estado.financeiro;
   const [abrindo, setAbrindo] = useState(null);
@@ -208,6 +277,7 @@ export function CTaxas({ estado, executar }) {
     </div>
     ${abrindo === 'reajuste' && html`<${FormReajuste} estado=${estado} executar=${executar} aoConcluir=${concluir} />`}
     ${abrindo === 'extra' && html`<${FormTaxaExtra} estado=${estado} executar=${executar} aoConcluir=${concluir} />`}
+    <${SecaoAgua} estado=${estado} executar=${executar} abrindo=${abrindo} abrir=${abrir} concluir=${concluir} setErro=${setErro} setMensagem=${setMensagem} />
     <h2>Taxas extras</h2>
     ${comExtra
       ? ativas.length

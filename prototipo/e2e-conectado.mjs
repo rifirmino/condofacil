@@ -101,18 +101,52 @@ async function asaasConectado() {
   if (erros.length) throw new Error(erros.join(' | '));
 }
 
+// O condomínio criado fica no servidor: outro aparelho abre pelo link com a chave e as mudanças vão e voltam.
+async function condominioNoServidor() {
+  await esperarTexto('Salvo no servidor');
+  const k = await js(`(() => { const c = JSON.parse(localStorage.getItem('condofacil-condominios-v1')); return c.lista[c.ativo].condominio.chaveAcesso; })()`);
+  const lerServidor = async () => (await fetch(`${base}/api/estado?k=${k}`)).json();
+  for (let i = 0; i < 30 && (await lerServidor()).dados.pessoas.find((p) => p.nome === 'Maria Silva').situacao !== 'ativo'; i += 1) await pausa(200);
+  if ((await lerServidor()).dados.pessoas.find((p) => p.nome === 'Maria Silva').situacao !== 'ativo') throw new Error('o cadastro da Maria não subiu para o servidor');
+
+  // "Outro aparelho": navegador sem nada salvo abre o link do convite.
+  await js('localStorage.clear(); true');
+  await cdp('Page.navigate', { url: `${base}/c/residencial-conectado?k=${k}` });
+  await paginaPronta();
+  await esperar(`document.getElementById('seletor-condominio').selectedOptions[0].textContent === 'Residencial Conectado'`, 'o condomínio baixado do servidor', 10000);
+  if (await js(`location.search.includes('k=')`)) throw new Error('a chave ficou na barra de endereço');
+
+  // Mudança feita em outro aparelho chega pela busca periódica.
+  const atual = await lerServidor();
+  const outro = await fetch(`${base}/api/estado`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k, versao: atual.versao, dados: { ...atual.dados, condominio: { ...atual.dados.condominio, nome: 'Residencial Conectado II' } } }) });
+  if (!outro.ok) throw new Error(`o servidor recusou a mudança do outro aparelho (${outro.status})`);
+  await esperar(`document.getElementById('seletor-condominio').selectedOptions[0].textContent === 'Residencial Conectado II'`, 'a mudança do outro aparelho', 15000);
+
+  // E a mudança feita aqui sobe.
+  await irPara('#sindico.configuracoes');
+  await clicarSeletor('#config-encomenda-qr');
+  for (let i = 0; i < 30 && (await lerServidor()).dados.configuracoes?.encomendaComQr !== false; i += 1) await pausa(200);
+  if ((await lerServidor()).dados.configuracoes?.encomendaComQr !== false) throw new Error('a configuração não subiu para o servidor');
+  await esperar(`!!document.getElementById('config-link-acesso') && document.getElementById('config-link-acesso').value.includes(${JSON.stringify(k)})`, 'o link de outro aparelho');
+  const erros = await js('window.__erros.splice(0)');
+  if (erros.length) throw new Error(erros.join(' | '));
+}
+
 let falhou = false;
 try {
   await cdp('Page.enable');
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: AJUDANTES });
-  await cdp('Page.navigate', { url: `${base}/app#sindico.inicio` });
+  await cdp('Page.navigate', { url: `${base}/app?planos=todos#sindico.inicio` });
   await paginaPronta();
-  try {
-    await asaasConectado();
-    console.log('ok    asaasConectado');
-  } catch (e) {
-    falhou = true;
-    console.log(`FALHA asaasConectado: ${e.message}`);
+  for (const [nome, roteiro] of [['asaasConectado', asaasConectado], ['condominioNoServidor', condominioNoServidor]]) {
+    if (falhou) break;
+    try {
+      await roteiro();
+      console.log(`ok    ${nome}`);
+    } catch (e) {
+      falhou = true;
+      console.log(`FALHA ${nome}: ${e.message}`);
+    }
   }
 } finally {
   await fecharChrome();

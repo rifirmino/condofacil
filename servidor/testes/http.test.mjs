@@ -26,6 +26,10 @@ test('ciclo completo por HTTP: página, subconta, emissão, pagamento simulado e
     assert.match(await (await fetch(base + '/app')).text(), /App CondoFácil/);
     const convite = await fetch(base + '/c/residencial-teste', { redirect: 'manual' });
     assert.deepEqual([convite.status, convite.headers.get('location')], [302, '/app#morador.convite']);
+    const comChave = await fetch(base + '/c/residencial-teste?k=chave-de-teste-com-24-chars-ok', { redirect: 'manual' });
+    assert.equal(comChave.headers.get('location'), '/app?k=chave-de-teste-com-24-chars-ok#morador.convite');
+    const chaveRuim = await fetch(base + '/c/residencial-teste?k=%22%3E%3Cscript', { redirect: 'manual' });
+    assert.equal(chaveRuim.headers.get('location'), '/app#morador.convite');
     assert.equal((await fetch(base + '/nada')).status, 404);
     assert.equal(pagina.headers.get('x-content-type-options'), 'nosniff');
     assert.deepEqual((await api('GET', '/api/saude')).corpo, { ok: true, ambiente: 'sandbox' });

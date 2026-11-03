@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 
 // condofacil.cloud: página de vendas em /, o app em /app, o link do QR Code (/c/<condomínio>) abre o convite e /api vai para as rotas.
-const LIMITE_CORPO = 1024 * 1024;
+// O estado de um condomínio vai inteiro no corpo (cerca de 100 KB hoje).
+const LIMITE_CORPO = 5 * 1024 * 1024;
 const SEGURANCA = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
 
 function responderJson(res, status, corpo) {
@@ -29,7 +30,9 @@ export function criarServidor({ rotas, paginas }) {
     if (!url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') { responderJson(res, 405, { erro: 'Método não permitido' }); return; }
       if (url.pathname.startsWith('/c/')) {
-        res.writeHead(302, { ...SEGURANCA, Location: '/app#morador.convite' });
+        // A chave de acesso (?k=) segue para o app, que baixa o condomínio do servidor.
+        const k = url.searchParams.get('k');
+        res.writeHead(302, { ...SEGURANCA, Location: `/app${k && /^[A-Za-z0-9_-]{24,64}$/.test(k) ? `?k=${k}` : ''}#morador.convite` });
         res.end();
         return;
       }

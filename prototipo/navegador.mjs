@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const raiz = dirname(fileURLToPath(import.meta.url));
-export const urlPagina = pathToFileURL(join(raiz, 'condofacil-local.html')).href;
+// ?planos=todos: os roteiros trocam de plano, o que a apresentação esconde.
+export const urlPagina = `${pathToFileURL(join(raiz, 'condofacil-local.html')).href}?planos=todos`;
 
 export function acharChrome() {
   const candidatos = [

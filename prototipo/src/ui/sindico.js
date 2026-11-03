@@ -3,7 +3,7 @@ import { CATEGORIAS, PRIORIDADES, ORDEM_PRIORIDADE, TIPOS_NOTIFICACAO, TIPOS_COM
 import { areaPorId, statusDia, indicadoresSindico, alertasDocumentos, acoesOcorrencia, destinatarios, encomendaParada, moradoresDaUnidade } from '../regras.js';
 import { aprovarReserva, recusarReserva, publicarComunicado, avancarOcorrencia, comentarOcorrencia, arquivarOcorrencia, lembrarEncomenda } from '../acoes.js';
 import { aprovarVendedor, recusarVendedor, suspenderVendedor, reativarVendedor, ocultarAnuncio, mostrarAnuncio } from '../vendas/acoes.js';
-import { nomeVizinho, fmtCentavos } from '../vendas/regras.js';
+import { nomeVizinho, fmtCentavos, vendedoresPorUnidade } from '../vendas/regras.js';
 import { PainelFinanceiro, pendenciasCobranca, SCobranca } from './financeiro-sindico.js';
 import { liberado } from '../planos.js';
 import { caixaDeEntrada, prazosDe, prazosVencidos, textoAtraso, alertasNotificacoes, indicadorAtendimento } from '../notificacoes/regras.js';
@@ -21,6 +21,7 @@ import { AprovacaoMoradores } from './convite.js';
 import { SConfiguracoes } from './configuracoes.js';
 import { SColaboradores } from './colaboradores.js';
 import { AreasComuns } from './areas.js';
+import { FormDocumento, FormVersao } from './documentos.js';
 import { SEnquetes } from './enquetes.js';
 import { alertasEnquetes } from '../enquetes/regras.js';
 import { alertasContas } from '../financeiro/contas.js';
@@ -70,7 +71,7 @@ function SInicio({ estado, agora, executar }) {
   const pendentes = estado.reservas.filter((r) => r.status === 'pendente');
   const paradas = estado.encomendas.filter((e) => encomendaParada(e, agora));
   const alertas = alertasDocumentos(estado.documentos, isoDia(agora));
-  const vendedoresPendentes = estado.pessoas.filter((p) => p.vendedor === 'pendente');
+  const vendedoresPendentes = vendedoresPorUnidade(estado, ['pendente']);
   const pendCobranca = [...pendenciasCobranca(estado, isoDia(agora)), ...(liberado(estado.plano, 'contasPagar') ? alertasContas(estado, isoDia(agora)) : []), ...(liberado(estado.plano, 'prestacaoContas') ? alertasPrestacao(estado, isoDia(agora)) : [])];
   const comPrazo = liberado(estado.plano, 'notificacoesPrazo');
   const pendOperacao = [...(comPrazo ? [...alertasNotificacoes(estado, agora), ...alertasManutencao(estado, agora)] : []), ...(liberado(estado.plano, 'escala') ? alertasEscala(estado, agora) : []), ...(liberado(estado.plano, 'multasDefesa') ? alertasInfracoes(estado, isoDia(agora)) : []), ...alertasEnquetes(estado, agora)];
@@ -101,7 +102,7 @@ function SInicio({ estado, agora, executar }) {
           ${pendOperacao.map((p) => html`<li key=${p.chave}><a href=${p.href}>${p.texto}</a></li>`)}
           ${paradas.map((e) => html`<li key=${e.id}><a href="#sindico.encomendas">Encomenda parada: apto ${e.unidade}, chegou ${haQuanto(e.chegadaEm, agora)}</a></li>`)}
           ${alertas.map((a) => html`<li key=${a.documento.id}><a href="#sindico.documentos">${textoAlerta(a)}: ${a.documento.titulo}</a></li>`)}
-          ${vendedoresPendentes.map((p) => html`<li key=${`v${p.unidade}`}><a href="#sindico.vendas">Aprovar vendedor: ${p.nome}, apto ${p.unidade}</a></li>`)}
+          ${vendedoresPendentes.map((p) => html`<li key=${`v${p.unidade}`}><a href="#sindico.vendas">Aprovar vendedor: ${(p.pedidoVenda && p.pedidoVenda.nome) || p.nome}, apto ${p.unidade}</a></li>`)}
         </ul>`}
     <h2>Operação</h2>
     <div class="indicadores">
@@ -443,10 +444,15 @@ function SDetalheOcorrencia({ estado, executar, agora, oc }) {
   </section>`;
 }
 
-function SDocumentos({ estado, agora }) {
+function SDocumentos({ estado, agora, executar }) {
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState(null);
   const [historico, setHistorico] = useState(null);
+  const [editando, setEditando] = useState(null);
+  const [versao, setVersao] = useState(null);
+  const [mensagem, setMensagem] = useState(null);
+  const fechar = (texto) => { setEditando(null); setVersao(null); if (texto) setMensagem(texto); };
+  const abrirForm = (fn) => { setEditando(null); setVersao(null); setMensagem(null); fn(); };
   const alertas = alertasDocumentos(estado.documentos, isoDia(agora));
   const termo = busca.trim().toLowerCase();
   const docs = estado.documentos.filter((d) => !termo || d.titulo.toLowerCase().includes(termo) || d.pasta.toLowerCase().includes(termo));
@@ -454,22 +460,30 @@ function SDocumentos({ estado, agora }) {
   const doc = aberto ? estado.documentos.find((d) => d.id === aberto) : null;
   if (doc) return html`<section><${PrevDoc} documento=${doc} aoFechar=${() => setAberto(null)} /></section>`;
   return html`<section>
-    <h1>Documentos</h1>
+    <div class="linha-entre"><h1>Documentos</h1>${editando === null && html`<button type="button" class="btn primario" data-acao="novo-documento" onClick=${() => abrirForm(() => setEditando('novo'))}>Incluir documento</button>`}</div>
+    ${editando === 'novo' && html`<${FormDocumento} estado=${estado} documento=${null} executar=${executar} aoFechar=${fechar} />`}
+    <${Sucesso} texto=${mensagem} />
     ${alertas.length > 0 && html`<div class="alertas">${alertas.map((a) => html`<p key=${a.documento.id} class=${`alerta-doc faixa-${a.faixa}`}><strong>${textoAlerta(a)}</strong> · ${a.documento.titulo} (${fmtDataCurta(a.documento.vencimento)})</p>`)}</div>`}
     <div class="formulario"><${Campo} rotulo="Buscar documento"><input id="documentos-busca" type="search" value=${busca} onInput=${(ev) => setBusca(ev.target.value)} placeholder="Ex.: ata, AVCB, regimento" /><//></div>
     ${pastas.map((p) => html`<div key=${p}>
       <h2>${p}</h2>
       <ul class="lista-cartoes">${docs.filter((d) => d.pasta === p).map((d) => {
         const atual = d.versoes[d.versoes.length - 1];
+        if (editando === d.id) return html`<li key=${d.id}><${FormDocumento} estado=${estado} documento=${d} executar=${executar} aoFechar=${fechar} /></li>`;
         return html`<li key=${d.id} class="cartao">
           <div class="linha-entre"><button type="button" class="btn-link" onClick=${() => setAberto(d.id)}>${d.titulo}</button>${d.visibilidade === 'conselho' && html`<${Etiqueta}>Só conselho<//>`}</div>
-          <small class="sub">Vigente: versão ${atual.versao} de ${fmtDataCurta(atual.data)}${d.vencimento ? ` · vence em ${fmtDataCurta(d.vencimento)}` : ''}</small>
+          <small class="sub">Vigente: versão ${atual.versao} de ${fmtDataCurta(atual.data)}${atual.arquivo ? ` · ${atual.arquivo}` : ''}${d.vencimento ? ` · vence em ${fmtDataCurta(d.vencimento)}` : ''}</small>
+          <div class="acoes">
+            <button type="button" class="btn-link" data-editar-documento=${d.id} onClick=${() => abrirForm(() => setEditando(d.id))}>Editar</button>
+            <button type="button" class="btn-link" data-versao-documento=${d.id} onClick=${() => abrirForm(() => setVersao(d.id))}>Enviar nova versão</button>
+          </div>
+          ${versao === d.id && html`<${FormVersao} documento=${d} executar=${executar} aoFechar=${fechar} />`}
           ${d.versoes.length > 1 && html`<button type="button" class="btn-link" onClick=${() => setHistorico(historico === d.id ? null : d.id)}>${historico === d.id ? 'Ocultar histórico' : `Histórico (${d.versoes.length} versões)`}</button>`}
-          ${historico === d.id && html`<ul class="historico">${[...d.versoes].reverse().map((v) => html`<li key=${v.versao}>Versão ${v.versao} · ${fmtDataCurta(v.data)}</li>`)}</ul>`}
+          ${historico === d.id && html`<ul class="historico">${[...d.versoes].reverse().map((v) => html`<li key=${v.versao}>Versão ${v.versao} · ${fmtDataCurta(v.data)}${v.arquivo ? ` · ${v.arquivo}` : ''}</li>`)}</ul>`}
         </li>`;
       })}</ul>
     </div>`)}
-    ${!docs.length && html`<${Vazio} texto="Nenhum documento encontrado." />`}
+    ${!docs.length && html`<${Vazio} texto=${termo ? 'Nenhum documento encontrado.' : 'Nenhum documento ainda. Comece pela convenção e pelo regimento interno.'} />`}
   </section>`;
 }
 
@@ -510,8 +524,8 @@ function SVendas({ estado, executar, agora }) {
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState(null);
   const mes = isoDia(agora).slice(0, 7);
-  const pendentes = estado.pessoas.filter((p) => p.vendedor === 'pendente');
-  const vendedores = estado.pessoas.filter((p) => ['aprovado', 'suspenso'].includes(p.vendedor));
+  const pendentes = vendedoresPorUnidade(estado, ['pendente']);
+  const vendedores = vendedoresPorUnidade(estado, ['aprovado', 'suspenso']);
   const pedidosNoMes = (unidade) => estado.pedidos.filter((p) => (!unidade || p.vendedor === unidade) && isoDia(new Date(p.criadoEm)).slice(0, 7) === mes).length;
 
   function rodar(acao) {
@@ -555,7 +569,7 @@ function SVendas({ estado, executar, agora }) {
     <h2>Solicitações para vender</h2>
     ${pendentes.length
       ? html`<ul class="lista-cartoes">${pendentes.map((p) => html`<li key=${p.unidade} class="cartao">
-          <div class="linha-entre"><strong>${p.nome} · apto ${p.unidade}</strong><small class="sub">${fmtDataHora(p.pedidoVenda.em)}</small></div>
+          <div class="linha-entre"><strong>${p.pedidoVenda.nome || p.nome} · apto ${p.unidade}</strong><small class="sub">${fmtDataHora(p.pedidoVenda.em)}</small></div>
           <span>${p.pedidoVenda.texto}</span>
           ${caixaMotivo('recusar', p.unidade) || html`<div class="acoes">
             <button type="button" class="btn primario" data-acao=${`aprovar-vendedor-${p.unidade}`} onClick=${() => rodar((e) => aprovarVendedor(e, p.unidade))}>Aprovar</button>

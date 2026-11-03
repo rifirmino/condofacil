@@ -132,7 +132,7 @@ export function SMoradores({ estado, executar }) {
     <h1>Moradores</h1>
     <p class="sub">Quem mora em cada unidade, a situação no app e o responsável financeiro, que só o síndico define.</p>
     <div class="acoes"><button type="button" class="btn secundario" data-acao="ver-convite" aria-expanded=${verConvite} onClick=${() => setVerConvite(!verConvite)}>${verConvite ? 'Fechar convite' : 'Convidar moradores (QR Code)'}</button></div>
-    ${verConvite && html`<div class="cartao"><${DivulgacaoConvite} nome=${estado.condominio.nome} /></div>`}
+    ${verConvite && html`<div class="cartao"><${DivulgacaoConvite} nome=${estado.condominio.nome} chave=${estado.condominio.chaveAcesso} /></div>`}
     <${Campo} rotulo="Buscar por unidade ou nome"><input id="busca-moradores" value=${busca} onInput=${(ev) => setBusca(ev.target.value)} /><//>
     <${Sucesso} texto=${mensagem} />
     ${unidades.length === 0 && html`<${Vazio} texto="Nenhuma unidade encontrada." />`}

@@ -138,6 +138,11 @@ a{color:inherit}
 .plan li.inh{color:var(--muted);font-style:italic}
 .plan li.inh::before{display:none}
 .plan .btn{margin-top:auto}
+.plans:has(.plan:only-child){grid-template-columns:minmax(0,560px);justify-content:center}
+.faixas{width:100%;max-width:560px;margin:24px auto 0;border-collapse:collapse;font-size:.95rem}
+.faixas th,.faixas td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line)}
+.faixas th{color:var(--muted);font-weight:600}
+.faixas tr.atual td{font-weight:700;color:var(--brand)}
 .fine{font-size:.85rem;color:var(--muted);margin-top:16px}
 
 /* offer */
@@ -175,21 +180,21 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-bet
 
 </head><body><header class="top"><div class="wrap">
   <a class="logo" href="#inicio"><span class="logo-mark"><span></span></span>CondoFácil</a>
-  <nav aria-label="Seções"><a href="#recursos">Recursos</a><a href="#como">Como funciona</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a></nav>
+  <nav aria-label="Seções"><a href="#recursos">Recursos</a><a href="#como">Como funciona</a><a href="#planos">Preços</a><a href="#duvidas">Dúvidas</a></nav>
   <a class="btn wa js-wa" data-msg="Olá! Quero ver uma demonstração do CondoFácil." href="#" target="_blank" rel="noopener"><svg class="wa-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.5-.3Z"/></svg>Falar no WhatsApp</a>
 </div></header>
 
 <main id="inicio">
 <section class="hero"><div class="wrap">
   <div class="stack">
-    <span class="eyebrow">App para condomínios de 20 a 300 unidades</span>
+    <span class="eyebrow">App para condomínios a partir de 10 unidades</span>
     <h1>Tire o seu condomínio do <em>grupo de WhatsApp</em>.</h1>
     <p class="lead">Reservas, encomendas, comunicados e ocorrências num app simples para morador, síndico e portaria. Implantação em 1 dia, sem treinamento.</p>
     <div class="btns" style="margin-top:8px">
       <a class="btn wa js-wa" data-msg="Olá! Quero testar o CondoFácil grátis por 30 dias no meu prédio." href="#" target="_blank" rel="noopener">Testar 30 dias grátis</a>
-      <a class="btn ghost" href="#planos">Ver planos e preços</a>
+      <a class="btn ghost" href="#planos">Ver preços</a>
     </div>
-    <div class="proof"><span>Sem fidelidade</span><span>Sem taxa de implantação</span><span>Funciona em qualquer celular</span></div>
+    <div class="proof"><span>Sem fidelidade</span><span>Implantação em 1 dia</span><span>Funciona em qualquer celular</span></div>
   </div>
   <div aria-label="Exemplo da tela de reservas do app" role="img">
     <div class="phone"><div class="screen">
@@ -250,14 +255,15 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-bet
 </div></section>
 
 <section class="band alt" id="planos"><div class="wrap">
-  <div class="sec-head"><span class="eyebrow">Planos</span><h2>Preço por unidade, sem surpresa.</h2><p class="lead">Arraste para o número de apartamentos do seu prédio e veja quanto fica por mês.</p></div>
+  <div class="sec-head"><span class="eyebrow">Preços</span><h2>Um plano completo, preço por unidade.</h2><p class="lead">Arraste para o número de apartamentos do seu prédio e veja quanto fica por mês. Quanto maior o condomínio, menor o valor por unidade.</p></div>
   <div class="calc">
     <label for="un">Unidades no condomínio</label>
-    <input type="range" id="un" min="10" max="300" step="2" value="60">
+    <input type="range" id="un" min="10" max="600" step="1" value="60">
     <output id="un-out" for="un" class="mono">60 un.</output>
   </div>
   <div class="plans" id="plans"></div>
-  <p class="fine">Valores mensais por condomínio, cobrados por boleto ou Pix. Cada plano tem um valor mínimo mensal. Sem fidelidade e sem taxa de implantação.</p>
+  <table class="faixas" id="faixas"></table>
+  <p class="fine">Valores por condomínio, cobrados por boleto ou Pix. A implantação é paga uma vez, conforme a faixa de unidades. Sem fidelidade.</p>
 </div></section>
 
 <section class="band deep" id="teste"><div class="wrap offer">
@@ -292,7 +298,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-bet
 <section class="band alt" id="duvidas"><div class="wrap">
   <div class="sec-head"><span class="eyebrow">Dúvidas frequentes</span><h2>O que os síndicos perguntam antes de começar.</h2></div>
   <div class="faq">
-    <details><summary>Substitui o sistema da administradora?</summary><p>Não precisa substituir. O CondoFácil cuida do dia a dia do morador (reservas, encomendas, avisos e ocorrências) e convive com o sistema de boletos e prestação de contas que a administradora já usa. No plano Avançado, a cobrança pode ser integrada.</p></details>
+    <details><summary>Substitui o sistema da administradora?</summary><p>Não precisa substituir. O CondoFácil cuida do dia a dia do morador (reservas, encomendas, avisos e ocorrências) e convive com o sistema de boletos e prestação de contas que a administradora já usa. Se quiser, a cobrança também pode ser integrada.</p></details>
     <details><summary>E os moradores mais velhos, vão conseguir usar?</summary><p>O app tem letras grandes, poucos botões e funciona em qualquer celular. Quem não quiser instalar continua recebendo os avisos importantes e pode reservar pela portaria, que registra no sistema.</p></details>
     <details><summary>Preciso fazer assembleia para contratar?</summary><p>Depende da convenção do seu condomínio. Como o valor costuma ser baixo e não há fidelidade, muitos síndicos contratam como despesa ordinária e apresentam o resultado na assembleia seguinte. O teste de 30 dias não tem custo.</p></details>
     <details><summary>Os dados dos moradores ficam seguros?</summary><p>Sim. Cada morador vê só os próprios dados, nunca o telefone ou o e-mail de outro vizinho. Seguimos a LGPD: o condomínio é o controlador dos dados e pode pedir a exportação ou a exclusão a qualquer momento.</p></details>
@@ -315,10 +321,15 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-bet
 const CONFIG = {
   whatsapp: '5511925913118',          // DDI + DDD + número, só dígitos
   email: 'comercial@condofacil.cloud',
-  planos: [
-    {nome:'Básico', porUnidade:3.50, minimo:99, destaque:false, itens:['Reservas de áreas comuns com agenda','Comunicados com confirmação de leitura','Ocorrências com protocolo','Aviso de encomendas','Documentos e normas']},
-    {nome:'Intermediário', porUnidade:4.50, minimo:199, destaque:true, itens:['Tudo do Básico','Portaria digital: visitantes e prestadores','Alertas de vencimento de certificados','Enquetes rápidas','Painel do síndico com indicadores']},
-    {nome:'Avançado', porUnidade:5.50, minimo:299, destaque:false, itens:['Tudo do Intermediário','Cobrança integrada (boleto e link de pagamento)','Escala de porteiros e módulo do zelador','Dashboard financeiro do síndico','Suporte prioritário']}
+  plano: {nome:'Avançado', itens:['Cobrança integrada com boleto, Pix e cartão','Acordos de inadimplência e régua de cobrança','Reservas, encomendas, comunicados e ocorrências','Enquetes com voto por fração ideal','Escala de porteiros e módulo do zelador','Dashboard financeiro e prestação de contas','Assistente com IA para síndico e moradores']},
+  // Faixas de unidades: implantação (uma vez) e mensalidade por unidade, em reais.
+  faixas: [
+    {ate:29, rotulo:'10 a 29', implantacao:199, porUnidade:19.90},
+    {ate:69, rotulo:'30 a 69', implantacao:447, porUnidade:14.90},
+    {ate:99, rotulo:'70 a 99', implantacao:903, porUnidade:12.90},
+    {ate:199, rotulo:'100 a 199', implantacao:1090, porUnidade:10.90},
+    {ate:499, rotulo:'200 a 499', implantacao:1780, porUnidade:8.90},
+    {ate:Infinity, rotulo:'500 ou mais', implantacao:2450, porUnidade:4.90}
   ]
 };
 /* ===================================== */
@@ -326,17 +337,17 @@ const CONFIG = {
   const brl=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const waLink=msg=>`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(msg)}`;
   document.querySelectorAll('.js-wa').forEach(a=>{a.href=waLink(a.dataset.msg||'Olá!')});
-  const range=document.getElementById('un'),out=document.getElementById('un-out'),wrap=document.getElementById('plans');
+  const range=document.getElementById('un'),out=document.getElementById('un-out'),wrap=document.getElementById('plans'),faixas=document.getElementById('faixas');
   function render(){
     const u=+range.value;out.textContent=`${u} un.`;
-    wrap.innerHTML=CONFIG.planos.map(p=>{
-      const v=Math.max(p.minimo,u*p.porUnidade),min=u*p.porUnidade<p.minimo;
-      return `<article class="plan ${p.destaque?'hl':''}">${p.destaque?'<span class="plate badge">MAIS ESCOLHIDO</span>':''}
-        <h3>${p.nome}</h3>
-        <div><div class="price">${brl(v)}<small> /mês</small></div><p class="rate">${min?`valor mínimo do plano (até ${Math.floor(p.minimo/p.porUnidade)} unidades)`:`${brl(p.porUnidade)} por unidade`}</p></div>
+    const p=CONFIG.plano,f=CONFIG.faixas.find(x=>u<=x.ate);
+    wrap.innerHTML=`<article class="plan hl">
+        <h3>Plano ${p.nome}</h3>
+        <div><div class="price">${brl(u*f.porUnidade)}<small> /mês</small></div><p class="rate">${brl(f.porUnidade)} por unidade · implantação de ${brl(f.implantacao)}, paga uma vez</p></div>
         <ul>${p.itens.map(t=>`<li>${t}</li>`).join('')}</ul>
-        <a class="btn ${p.destaque?'pri':'ghost'}" target="_blank" rel="noopener" href="${waLink(`Olá! Tenho interesse no plano ${p.nome} do CondoFácil para um condomínio de ${u} unidades.`)}">Quero o ${p.nome}</a>
-      </article>`}).join('');
+        <a class="btn pri" target="_blank" rel="noopener" href="${waLink(`Olá! Tenho interesse no CondoFácil para um condomínio de ${u} unidades.`)}">Quero o CondoFácil</a>
+      </article>`;
+    faixas.innerHTML=`<thead><tr><th>Unidades</th><th>Implantação</th><th>Por unidade/mês</th></tr></thead><tbody>${CONFIG.faixas.map(x=>`<tr class="${x===f?'atual':''}"><td>${x.rotulo}</td><td>${brl(x.implantacao)}</td><td>${brl(x.porUnidade)}</td></tr>`).join('')}</tbody>`;
   }
   range.addEventListener('input',render);render();
 

@@ -3,11 +3,14 @@ import { cifrar, decifrar } from './cifra.mjs';
 import { ErroAsaas, MSG_ASAAS_FORA } from './asaas.mjs';
 
 // Handlers da API: funções de (pedido, dependências) que devolvem { status, corpo }, testáveis sem rede.
-const LIMITE_POR_MINUTO = 60;
+// Vários aparelhos na mesma rede (mesmo IP) sincronizam o condomínio a cada 10 s.
+const LIMITE_POR_MINUTO = 300;
 export const MSG_CHAVE_RECUSADA = 'O Asaas recusou a chave da API do servidor. Confira a variável ASAAS_API_KEY no hPanel (pode ser cadastrada sem o $ do começo)';
 const PAGO = new Set(['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH']);
 const FORMAS = { PIX: 'pix', CREDIT_CARD: 'cartao' };
-const ABERTAS = new Set(['GET /api/saude', 'POST /api/webhook/asaas']);
+// O estado do condomínio não usa o código do piloto: a chave de acesso (no link do convite) identifica e autoriza.
+const ABERTAS = new Set(['GET /api/saude', 'POST /api/webhook/asaas', 'GET /api/estado', 'PUT /api/estado']);
+const CHAVE_ACESSO = /^[A-Za-z0-9_-]{24,64}$/;
 
 const ok = (corpo) => ({ status: 200, corpo });
 const falha = (status, erro) => ({ status, corpo: { erro } });
@@ -162,7 +165,41 @@ export function criarRotas({ banco, asaas, config }) {
     return ok({ ok: true });
   }
 
+  const hashChave = (k) => createHash('sha256').update(k).digest('hex');
+
+  async function lerEstado({ consulta }) {
+    if (!CHAVE_ACESSO.test(consulta.k || '')) return falha(400, 'Chave de acesso inválida');
+    const e = await banco.obterEstado(hashChave(consulta.k));
+    if (!e) return falha(404, 'Condomínio não encontrado no servidor');
+    return ok({ versao: e.versao, dados: JSON.parse(e.dados) });
+  }
+
+  // versao 0 cria; nas seguintes, a versão enviada tem de ser a do servidor (senão devolve 409 com a atual).
+  async function gravarEstado({ corpo }) {
+    const k = corpo && corpo.k;
+    if (!CHAVE_ACESSO.test(k || '')) return falha(400, 'Chave de acesso inválida');
+    const dados = corpo.dados;
+    const id = dados && dados.condominio && dados.condominio.id;
+    if (!id || typeof id !== 'string' || id.length > 120 || !Number.isInteger(corpo.versao)) return falha(400, 'Estado inválido');
+    const hash = hashChave(k);
+    const atual = await banco.obterEstado(hash);
+    if (atual && atual.id !== id) return falha(400, 'A chave pertence a outro condomínio');
+    const texto = JSON.stringify(dados);
+    if (!atual) {
+      if (corpo.versao !== 0) return falha(404, 'Condomínio não encontrado no servidor');
+      if (!(await banco.criarEstado({ id, hash, dados: texto }))) return falha(409, 'Já existe um condomínio com este identificador');
+      return ok({ versao: 1 });
+    }
+    if (corpo.versao !== atual.versao || !(await banco.atualizarEstado(hash, atual.versao, texto))) {
+      const recente = await banco.obterEstado(hash);
+      return { status: 409, corpo: { erro: 'Atualizado em outro aparelho', versao: recente.versao, dados: JSON.parse(recente.dados) } };
+    }
+    return ok({ versao: atual.versao + 1 });
+  }
+
   const ROTAS = {
+    'GET /api/estado': lerEstado,
+    'PUT /api/estado': gravarEstado,
     'GET /api/saude': async () => ok({ ok: true, ambiente: 'sandbox' }),
     'POST /api/condominios': criarCondominio,
     'POST /api/emissoes': emitir,

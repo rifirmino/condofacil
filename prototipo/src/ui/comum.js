@@ -181,7 +181,7 @@ export function PrevDoc({ documento, aoFechar }) {
       <p class="prev-cabecalho">${CONDOMINIO_ATUAL.nome} · ${documento.pasta} · versão ${atual.versao} de ${fmtDataCurta(atual.data)}</p>
       <h3>${documento.titulo}</h3>
       ${[1, 2, 3, 4, 5, 6, 7].map((i) => html`<span key=${i} class="prev-linha" style=${`width:${70 + ((i * 37) % 30)}%`}></span>`)}
-      <p class="prev-aviso">Prévia simulada do PDF para o protótipo.</p>
+      <p class="prev-aviso">Prévia simulada${atual.arquivo ? ` de ${atual.arquivo}` : ' do PDF'} para o protótipo.</p>
     </div>
   </div>`;
 }

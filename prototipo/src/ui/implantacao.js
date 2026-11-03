@@ -1,8 +1,8 @@
 import { html, useState, useEffect } from '../vendor.js';
-import { PASSOS_IMPLANTACAO, CONTATO_COMERCIAL, MODELO_CSV_MORADORES, AREAS_MODELO, NOMES_VINCULO_MORADOR, UFS, validarCondominio, gerarUnidades, lerCsvUnidades, lerCsvMoradores, fracoesDasUnidades, identificadorCondominio, linkConvite, mensagemWhatsAppConvite, fmtCpf, apenasDigitos, sugestaoPrimeiroAndar, enderecoDoViaCep } from '../implantacao/regras.js';
+import { PASSOS_IMPLANTACAO, CONTATO_COMERCIAL, MODELO_CSV_MORADORES, AREAS_MODELO, NOMES_VINCULO_MORADOR, UFS, validarCondominio, gerarUnidades, lerCsvUnidades, lerCsvMoradores, fracoesDasUnidades, identificadorCondominio, linkConvite, gerarChaveAcesso, mensagemWhatsAppConvite, fmtCpf, apenasDigitos, sugestaoPrimeiroAndar, enderecoDoViaCep } from '../implantacao/regras.js';
 import { CONEXAO, chamarApi } from '../conectado/cliente.js';
 import { condominioNovo } from '../implantacao/novo.js';
-import { PLANOS, mensalidade } from '../planos.js';
+import { PLANOS, PLANO_APRESENTACAO, TODOS_PLANOS, mensalidade, faixaDePreco } from '../planos.js';
 import { fmtReais } from '../cobranca/regras.js';
 import { lerPreco } from '../vendas/regras.js';
 import { ir, Campo, Erro, Sucesso, Etiqueta, Icone } from './comum.js';
@@ -45,7 +45,8 @@ export function QrCodeReal({ texto, tamanho = 220 }) {
 
 export function rascunhoPadrao() {
   return {
-    condominio: { nome: '', cnpj: '', cep: '', endereco: '', cidade: '', uf: 'SP', sindico: { nome: '', unidade: '', email: '', celular: '' }, plano: 'intermediario' },
+    chave: gerarChaveAcesso(),
+    condominio: { nome: '', cnpj: '', cep: '', endereco: '', cidade: '', uf: 'SP', sindico: { nome: '', unidade: '', email: '', celular: '' }, plano: TODOS_PLANOS ? 'intermediario' : PLANO_APRESENTACAO },
     geracao: { modo: 'gerador', blocos: '', andares: '4', porAndar: '4', somar: '100', primeiro: ['101', '102', '103', '104'], coberturaUltimo: false, csv: '' },
     unidades: [],
     csvMoradores: '',
@@ -66,6 +67,7 @@ function numeroImplantacao(texto) {
 export function configDoRascunho(r) {
   return {
     id: r.idCondominio,
+    chave: r.chave || gerarChaveAcesso(),
     condominio: { ...r.condominio, sindico: { ...r.condominio.sindico, unidade: String(r.condominio.sindico.unidade || '').toUpperCase().replace(/\s+/g, '') } },
     unidades: r.unidades,
     moradores: r.moradores,
@@ -134,7 +136,7 @@ function PassoCondominio({ r, mudar }) {
       <${Campo} rotulo="Bairro"><input id="impl-bairro-condominio" value=${c.bairro || ''} onInput=${campo('bairro')} /><//>
       <${Campo} rotulo="Cidade"><input id="impl-cidade" value=${c.cidade} onInput=${campo('cidade')} /><//>
       <${Campo} rotulo="UF"><select id="impl-uf" value=${c.uf} onChange=${campo('uf')}>${UFS.map((u) => html`<option key=${u} value=${u}>${u}</option>`)}</select><//>
-      <${Campo} rotulo="Plano"><select id="impl-plano" value=${c.plano} onChange=${campo('plano')}>${PLANOS.map((p) => html`<option key=${p.id} value=${p.id}>${p.nome}</option>`)}</select><//>
+      ${TODOS_PLANOS && html`<${Campo} rotulo="Plano"><select id="impl-plano" value=${c.plano} onChange=${campo('plano')}>${PLANOS.map((p) => html`<option key=${p.id} value=${p.id}>${p.nome}</option>`)}</select><//>`}
     </div>
     <h2>Síndico</h2>
     <div class="edicao-anuncio">
@@ -349,12 +351,12 @@ function PassoAreas({ r, mudar }) {
 }
 
 function PassoDivulgacao({ r }) {
-  return html`<${DivulgacaoConvite} nome=${r.condominio.nome || 'Seu condomínio'} />`;
+  return html`<${DivulgacaoConvite} nome=${r.condominio.nome || 'Seu condomínio'} chave=${r.chave} />`;
 }
 
 // Cartaz com QR Code, link e mensagem do convite: na implantação e, depois, em Moradores do síndico.
-export function DivulgacaoConvite({ nome }) {
-  const link = linkConvite(identificadorCondominio(nome));
+export function DivulgacaoConvite({ nome, chave }) {
+  const link = linkConvite(identificadorCondominio(nome), chave);
   const mensagem = mensagemWhatsAppConvite(nome, link);
   const [copiado, setCopiado] = useState(null);
   function copiar(texto, rotulo) {
@@ -422,7 +424,7 @@ export function TelaImplantacao({ rota, rascunho, aoSalvarRascunho, aoAtivar }) 
   return html`<section class="implantacao">
     <header class="linha-entre">
       <div><p class="protocolo">Implantação · passo ${indice + 1} de ${PASSOS_IMPLANTACAO.length}</p><h1>${PASSOS_IMPLANTACAO[indice][1]}</h1></div>
-      ${r.unidades.length > 0 && total !== null && html`<small class="sub">${r.unidades.length} unidades · plano ${PLANOS.find((p) => p.id === r.condominio.plano).nome}: ${fmtReais(total)}/mês</small>`}
+      ${r.unidades.length > 0 && total !== null && html`<small class="sub">${r.unidades.length} unidades · plano ${PLANOS.find((p) => p.id === r.condominio.plano).nome}: ${fmtReais(total)}/mês e implantação de ${fmtReais(faixaDePreco(r.unidades.length).implantacao)}</small>`}
     </header>
     <ol class="passos-implantacao">${PASSOS_IMPLANTACAO.map(([id, nome], i) => html`<li key=${id} class=${`${i === indice ? 'atual' : ''} ${r.concluidos.includes(id) ? 'feito' : ''}`}><a href=${`#implantacao.${id}`} aria-current=${i === indice ? 'step' : undefined}>${i + 1}. ${nome}</a></li>`)}</ol>
     <div class="cartao implantacao-corpo"><${Passo} r=${r} mudar=${mudar} /></div>

@@ -18,8 +18,15 @@ export function identificadorCondominio(nome) {
   return String(nome || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'condominio';
 }
 
-export function linkConvite(identificador) {
-  return `https://${CONTATO_COMERCIAL.site}/c/${identificador}`;
+// A chave de acesso no link deixa o celular do morador baixar o condomínio do servidor.
+export function linkConvite(identificador, chave = null) {
+  return `https://${CONTATO_COMERCIAL.site}/c/${identificador}${chave ? `?k=${chave}` : ''}`;
+}
+
+// Chave de acesso do condomínio no servidor: 32 caracteres aleatórios, seguros para URL.
+export function gerarChaveAcesso() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export function apenasDigitos(texto) {

@@ -29,7 +29,8 @@ export function limparEstado() {
 
 // Condomínios criados pela implantação: ficam salvos (não se refazem a cada dia como a demonstração).
 const CHAVE_CONDOMINIOS = 'condofacil-condominios-v1';
-const CONDOMINIOS_VAZIO = { ativo: 'demo', lista: {}, rascunho: null };
+// versoes: última versão do servidor que este aparelho viu, por condomínio.
+const CONDOMINIOS_VAZIO = { ativo: 'demo', lista: {}, rascunho: null, versoes: {} };
 
 export function carregarCondominios() {
   try {

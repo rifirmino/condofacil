@@ -49,7 +49,7 @@ export function pedirParaVender(estado, unidade, texto, agora) {
   const descricao = textoLimpo(texto);
   if (!descricao) return erroVenda(estado, 'Conte o que você pretende vender');
   return {
-    estado: mudarPessoa(estado, unidade, { vendedor: 'pendente', pedidoVenda: { texto: descricao, em: agora.toISOString() }, motivoVendedor: null }),
+    estado: mudarPessoa(estado, unidade, { vendedor: 'pendente', pedidoVenda: { texto: descricao, em: agora.toISOString(), nome: p.nome }, motivoVendedor: null }),
     notificacao: { canal: 'Push', para: SINDICO, texto: `${p.nome} (apto ${unidade}) pediu para vender: ${descricao}` },
   };
 }

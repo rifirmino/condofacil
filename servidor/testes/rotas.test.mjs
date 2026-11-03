@@ -112,11 +112,11 @@ test('simular pagamento chama o receiveInCash da subconta', async () => {
   } finally { await t.fechar(); }
 });
 
-test('limite de 60 chamadas por minuto por IP', async () => {
+test('limite de 300 chamadas por minuto por IP', async () => {
   const t = await montar();
   try {
     const agora = new Date(2026, 9, 23, 10, 0, 0);
-    for (let i = 0; i < 60; i += 1) assert.equal((await t.chamar('GET', '/api/saude', null, { ip: 'mesmo', agora })).status, 200);
+    for (let i = 0; i < 300; i += 1) assert.equal((await t.chamar('GET', '/api/saude', null, { ip: 'mesmo', agora })).status, 200);
     const r = await t.chamar('GET', '/api/saude', null, { ip: 'mesmo', agora });
     assert.deepEqual([r.status, r.corpo.erro], [429, 'Muitas chamadas; aguarde um minuto']);
     assert.equal((await t.chamar('GET', '/api/saude', null, { ip: 'mesmo', agora: new Date(agora.getTime() + 61000) })).status, 200);
@@ -154,5 +154,26 @@ test('sem permissão de subconta (conta de CPF), cobra pela conta principal com 
     const e = await t.chamar('POST', '/api/emissoes', { condominio: 'cond-teste', competencia: '2026-11', linhas: [linha('A101', CPF_OK)] });
     assert.equal(e.corpo.resultados[0].ok, true);
     assert.equal([...t.falso.pagamentos.values()][0].dono, CHAVE_RAIZ_FALSA);
+  } finally { await t.fechar(); }
+});
+
+test('estado do condomínio: cria, lê pela chave e recusa gravação desatualizada', async () => {
+  const t = await montar();
+  try {
+    const k = 'chave-de-teste-com-24-chars-ok';
+    const sem = { cabecalhos: { 'x-codigo-piloto': '' } };
+    const dados = { condominio: { id: 'cond-x' }, n: 1 };
+    assert.equal((await t.chamar('GET', '/api/estado?k=curta', null, sem)).status, 400);
+    assert.equal((await t.chamar('GET', `/api/estado?k=${k}`, null, sem)).status, 404);
+    assert.equal((await t.chamar('PUT', '/api/estado', { k, versao: 3, dados }, sem)).status, 404);
+    assert.deepEqual((await t.chamar('PUT', '/api/estado', { k, versao: 0, dados }, sem)).corpo, { versao: 1 });
+    assert.deepEqual((await t.chamar('GET', `/api/estado?k=${k}`, null, sem)).corpo, { versao: 1, dados });
+    assert.deepEqual((await t.chamar('PUT', '/api/estado', { k, versao: 1, dados: { ...dados, n: 2 } }, sem)).corpo, { versao: 2 });
+    const velho = await t.chamar('PUT', '/api/estado', { k, versao: 1, dados: { ...dados, n: 3 } }, sem);
+    assert.deepEqual([velho.status, velho.corpo.versao, velho.corpo.dados.n], [409, 2, 2]);
+    const outraChave = await t.chamar('PUT', '/api/estado', { k: `${k}-outra`, versao: 0, dados }, sem);
+    assert.equal(outraChave.status, 409);
+    const outroId = await t.chamar('PUT', '/api/estado', { k, versao: 2, dados: { condominio: { id: 'cond-y' } } }, sem);
+    assert.deepEqual([outroId.status, outroId.corpo.erro], [400, 'A chave pertence a outro condomínio']);
   } finally { await t.fechar(); }
 });

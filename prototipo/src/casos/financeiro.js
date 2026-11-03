@@ -1,7 +1,7 @@
 import { dadosIniciais } from '../dados.js';
 import { trocarPlano } from '../cobranca/acoes.js';
 import { situacaoConta, contasFiltradas, alertasContas, totalAPagar } from '../financeiro/contas.js';
-import { novaConta, pagarConta, fecharMes, comentarLancamento, pedirCorrecao, aprovarMes, anexarNota, responderComentario, reenviarAoConselho, registrarAjuste, publicarResumo } from '../financeiro/acoes.js';
+import { novaConta, ajustarConta, pagarConta, fecharMes, comentarLancamento, pedirCorrecao, aprovarMes, anexarNota, responderComentario, reenviarAoConselho, registrarAjuste, publicarResumo } from '../financeiro/acoes.js';
 import { balanceteVivo, balanceteDe, saldoFinal, totalDespesas, totalReceitas, itensSemNota, resumoDoBalancete, alertasPrestacao, mesesDaPrestacao, resumosPublicados } from '../financeiro/balancete.js';
 import { eventosDoFluxo, fluxoProjetado, fraseDoFluxo } from '../financeiro/fluxo.js';
 import { previaCompetencia, vencimentoDa } from '../cobranca/regras.js';
@@ -43,6 +43,21 @@ export const CASOS_FINANCEIRO = [
       igual([d.seguinte, d.estado.financeiro.contas.length], [null, e.financeiro.contas.length]);
       igual(pagarConta(e, 'CT-010', 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
       igual(pagarConta(trocarPlano(e, 'basico').estado, 'CT-010', 'sindico', AGORA_FASE2).erro, 'Disponível no plano Intermediário');
+    },
+  },
+  {
+    nome: 'financeiro: ajustar o valor da conta antes de pagar',
+    rodar() {
+      const e = dadosIniciais(AGORA_FASE2);
+      igual(ajustarConta(e, 'CT-010', { valor: 21000, motivo: ' ' }, 'sindico', AGORA_FASE2).erro, 'Informe o motivo do ajuste');
+      igual(ajustarConta(e, 'CT-010', { valor: 18000, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'O valor é o mesmo da conta');
+      igual(ajustarConta(e, 'CT-010', { valor: 0, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'Informe o novo valor');
+      igual(ajustarConta(e, 'CT-010', { valor: 21000, motivo: 'x' }, 'zelador', AGORA_FASE2).erro, 'Somente o síndico pode fazer isso');
+      const a = ajustarConta(e, 'CT-010', { valor: 21000, motivo: 'Multa por atraso da concessionária' }, 'sindico', AGORA_FASE2);
+      igual([contaDe(a.estado, 'CT-010').valor, contaDe(a.estado, 'CT-010').ajustes[0].de, a.estado.financeiro.auditoria.at(-1).acao], [21000, 18000, 'Valor da conta ajustado']);
+      const p = pagarConta(a.estado, 'CT-010', 'sindico', AGORA_FASE2);
+      igual([p.estado.financeiro.saldo, contaDe(p.estado, 'CT-012').valor, contaDe(p.estado, 'CT-012').ajustes], [e.financeiro.saldo - 21000, 18000, undefined]);
+      igual(ajustarConta(p.estado, 'CT-010', { valor: 1, motivo: 'x' }, 'sindico', AGORA_FASE2).erro, 'Conta paga não pode ser ajustada');
     },
   },
   {

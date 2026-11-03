@@ -3,7 +3,7 @@ import { CATEGORIAS_DESPESA } from '../cobranca/dados.js';
 import { fmtReais, fmtReaisCurto, indicadoresFinanceiros } from '../cobranca/regras.js';
 import { fluxoProjetado, fraseDoFluxo } from '../financeiro/fluxo.js';
 import { NOMES_SITUACAO_CONTA, FILTROS_CONTAS, situacaoConta, contasFiltradas, totalAPagar } from '../financeiro/contas.js';
-import { novaConta, pagarConta, fecharMes, comentarLancamento, anexarNota, responderComentario, reenviarAoConselho, registrarAjuste, publicarResumo } from '../financeiro/acoes.js';
+import { novaConta, ajustarConta, pagarConta, fecharMes, comentarLancamento, anexarNota, responderComentario, reenviarAoConselho, registrarAjuste, publicarResumo } from '../financeiro/acoes.js';
 import { NOMES_SITUACAO_BALANCETE, SITUACOES_TRAVADAS, balanceteDe, mesesDaPrestacao, totalReceitas, totalDespesas, totalCategoria, saldoFinal } from '../financeiro/balancete.js';
 import { CONSELHEIRO } from '../financeiro/dados.js';
 import { lerPreco } from '../vendas/regras.js';
@@ -53,8 +53,32 @@ function FormConta({ executar, hoje, aoConcluir }) {
   </div>`;
 }
 
+// Ajuste de valor antes do pagamento: novo valor e motivo, que vão para a auditoria.
+function FormAjusteConta({ conta, executar, aoConcluir }) {
+  const [valor, setValor] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [erro, setErro] = useState(null);
+  function salvar() {
+    const r = executar((e) => ajustarConta(e, conta.id, { valor: lerPreco(valor), motivo }, 'sindico', new Date()));
+    setErro(r.erro || null);
+    if (!r.erro) aoConcluir(`Valor da conta ${conta.id} ajustado para ${fmtReais(lerPreco(valor))}.`);
+  }
+  return html`<div class="pilha formulario" id=${`ajuste-${conta.id}`}>
+    <div class="edicao-anuncio">
+      <${Campo} rotulo="Novo valor (R$)" dica=${`Hoje: ${fmtReais(conta.valor)}`}><input id="ajuste-valor" inputmode="decimal" value=${valor} onInput=${(ev) => setValor(ev.target.value)} placeholder="Ex.: 1.180,00" /><//>
+      <${Campo} rotulo="Motivo"><input id="ajuste-motivo" value=${motivo} onInput=${(ev) => setMotivo(ev.target.value)} placeholder="Ex.: desconto negociado, juros, conta corrigida" /><//>
+    </div>
+    <${Erro} texto=${erro} />
+    <div class="acoes">
+      <button type="button" class="btn secundario" onClick=${() => aoConcluir(null)}>Cancelar</button>
+      <button type="button" class="btn primario" data-acao="salvar-ajuste" onClick=${salvar}>Salvar novo valor</button>
+    </div>
+  </div>`;
+}
+
 function FContas({ estado, executar, agora }) {
   const [filtro, setFiltro] = useState('proximas');
+  const [ajustando, setAjustando] = useState(null);
   const [nova, setNova] = useState(false);
   const [erro, setErro] = useState(null);
   const [mensagem, setMensagem] = useState(null);
@@ -82,19 +106,19 @@ function FContas({ estado, executar, agora }) {
           <thead><tr><th>Vencimento</th><th>Fornecedor</th><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Situação</th><th>Ação</th></tr></thead>
           <tbody>${lista.map((c) => {
             const s = situacaoConta(c, hoje);
-            return html`<tr key=${c.id}>
+            return [html`<tr key=${c.id}>
               <td>${fmtDataCurta(c.vencimento)}</td>
               <td>${c.fornecedor}</td>
               <td>${c.descricao}${c.recorrente ? html` <${Etiqueta}>mensal<//>` : ''}<br /><small class="sub">${c.id} · ${c.boleto}</small></td>
               <td>${CATEGORIAS_DESPESA[c.categoria]}</td>
-              <td>${fmtReais(c.valor)}</td>
+              <td>${fmtReais(c.valor)}${(c.ajustes || []).length ? html`<br /><small class="sub">ajustado de ${fmtReais(c.ajustes[0].de)}</small>` : ''}</td>
               <td><${Etiqueta} tipo=${ETQ_SITUACAO_CONTA[s]}>${NOMES_SITUACAO_CONTA[s]}<//>${c.pagaEm ? html`<br /><small class="sub">em ${fmtDataCurta(isoDia(new Date(c.pagaEm)))}</small>` : ''}</td>
-              <td>${c.situacao === 'aberta' ? html`<button type="button" class="btn secundario" data-pagar=${c.id} onClick=${() => pagar(c.id)}>Pagar</button>` : html`<small class="sub">${c.comprovante}</small>`}</td>
-            </tr>`;
+              <td>${c.situacao === 'aberta' ? html`<div class="acoes"><button type="button" class="btn secundario" data-pagar=${c.id} onClick=${() => pagar(c.id)}>Pagar</button><button type="button" class="btn-link" data-ajustar=${c.id} onClick=${() => { setAjustando(c.id); setMensagem(null); }}>Ajustar valor</button></div>` : html`<small class="sub">${c.comprovante}</small>`}</td>
+            </tr>`, ajustando === c.id && html`<tr key=${`${c.id}-ajuste`}><td colspan="7"><${FormAjusteConta} conta=${c} executar=${executar} aoConcluir=${(t) => { setAjustando(null); if (t) setMensagem(t); }} /></td></tr>`];
           })}</tbody>
         </table></div>`
       : html`<${Vazio} texto="Nenhuma conta neste filtro." />`}
-    <small class="sub">O pagamento sai pela conta Asaas do condomínio, entra na despesa da categoria e na auditoria. Conta paga não se edita.</small>
+    <small class="sub">O pagamento sai pela conta Asaas do condomínio, entra na despesa da categoria e na auditoria. O valor pode ser ajustado até o pagamento, com motivo; conta paga não se edita.</small>
   </div>`;
 }
 
