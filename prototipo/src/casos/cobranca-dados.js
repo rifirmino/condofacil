@@ -62,8 +62,9 @@ export const CASOS_COBRANCA_DADOS = [
     nome: 'planos: recursos e preços',
     rodar() {
       igual([liberado('basico', 'cobranca'), liberado('basico', 'dashboardCompleto'), liberado('intermediario', 'dashboardCompleto'), liberado('intermediario', 'orcadoRealizado'), liberado('avancado', 'orcadoRealizado')], [true, false, true, false, true]);
-      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32), mensalidade('avancado', 8), mensalidade('avancado', 500)], [21673, 32509, 47680, 15920, 245000]);
-      igual([faixaDePreco(29).rotulo, faixaDePreco(30).implantacao, faixaDePreco(499).porUnidade, faixaDePreco(500).rotulo], ['10 a 29', 44700, 890, '500 ou mais']);
+      // mensalidade fixa do condomínio pela faixa (tabela oficial de 2026-12-01), não por unidade
+      igual([mensalidade('basico', 32), mensalidade('intermediario', 32), mensalidade('avancado', 32), mensalidade('avancado', 8), mensalidade('avancado', 500), mensalidade('avancado', 501)], [31773, 47659, 69900, 29900, 129900, 149900]);
+      igual([faixaDePreco(30).rotulo, faixaDePreco(31).implantacao, faixaDePreco(500).mensal, faixaDePreco(501).rotulo], ['1 a 30', 89900, 129900, '501 ou mais']);
       igual([planoMinimo('notificacaoFormal').nome, dadosIniciais(AGORA_FASE2).plano], ['Avançado', 'intermediario']);
     },
   },

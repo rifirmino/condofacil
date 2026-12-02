@@ -9,14 +9,15 @@ export const PLANO_APRESENTACAO = 'avancado';
 // ?planos=todos traz de volta a troca de plano (usada pelos roteiros e2e).
 export const TODOS_PLANOS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('planos') === 'todos';
 
-// Tabela do Avançado por faixa de unidades (centavos). Abaixo de 10 unidades vale a primeira faixa.
+// Tabela oficial do Avançado (2026-12-01), em centavos: mensalidade fixa do condomínio pela faixa de unidades
+// (não multiplica pelo número de unidades) e implantação paga uma vez.
 export const FAIXAS_PRECO = [
-  { ate: 29, rotulo: '10 a 29', implantacao: 19900, porUnidade: 1990 },
-  { ate: 69, rotulo: '30 a 69', implantacao: 44700, porUnidade: 1490 },
-  { ate: 99, rotulo: '70 a 99', implantacao: 90300, porUnidade: 1290 },
-  { ate: 199, rotulo: '100 a 199', implantacao: 109000, porUnidade: 1090 },
-  { ate: 499, rotulo: '200 a 499', implantacao: 178000, porUnidade: 890 },
-  { ate: Infinity, rotulo: '500 ou mais', implantacao: 245000, porUnidade: 490 },
+  { ate: 30, rotulo: '1 a 30', implantacao: 49900, mensal: 29900 },
+  { ate: 70, rotulo: '31 a 70', implantacao: 89900, mensal: 69900 },
+  { ate: 100, rotulo: '71 a 100', implantacao: 99900, mensal: 79900 },
+  { ate: 200, rotulo: '101 a 200', implantacao: 119900, mensal: 99900 },
+  { ate: 500, rotulo: '201 a 500', implantacao: 149900, mensal: 129900 },
+  { ate: Infinity, rotulo: '501 ou mais', implantacao: 199900, mensal: 149900 },
 ];
 
 export function faixaDePreco(unidades) {
@@ -68,5 +69,5 @@ export function planoMinimo(recurso) {
 export function mensalidade(planoId, unidades) {
   const plano = PLANOS.find((p) => p.id === planoId);
   const avancado = PLANOS.find((p) => p.id === 'avancado');
-  return Math.round(faixaDePreco(unidades).porUnidade * unidades * plano.multiplicador / avancado.multiplicador);
+  return Math.round(faixaDePreco(unidades).mensal * plano.multiplicador / avancado.multiplicador);
 }

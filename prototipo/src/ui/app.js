@@ -318,8 +318,8 @@ function PainelPrecos({ plano, unidades, aoFechar }) {
   return html`<div class="painel-precos" role="dialog" aria-label="Preços do plano Avançado">
     <div class="linha-entre"><strong>Plano Avançado · ${unidades} unidades: ${fmtReais(mensalidade('avancado', unidades))}/mês</strong><button type="button" class="btn-link" onClick=${aoFechar}>Fechar</button></div>
     <div class="tabela-rolagem"><table class="tabela">
-      <thead><tr><th>Unidades</th><th>Implantação</th><th>Mensalidade por unidade</th></tr></thead>
-      <tbody>${FAIXAS_PRECO.map((f) => html`<tr key=${f.rotulo} class=${f === faixa ? 'plano-atual' : ''}><td>${f.rotulo}</td><td>${fmtReais(f.implantacao)}</td><td>${fmtReais(f.porUnidade)}</td></tr>`)}</tbody>
+      <thead><tr><th>Unidades</th><th>Implantação</th><th>Mensalidade do condomínio</th></tr></thead>
+      <tbody>${FAIXAS_PRECO.map((f) => html`<tr key=${f.rotulo} class=${f === faixa ? 'plano-atual' : ''}><td>${f.rotulo}</td><td>${fmtReais(f.implantacao)}</td><td>${fmtReais(f.mensal)}</td></tr>`)}</tbody>
     </table></div>
     ${TODOS_PLANOS && html`<ul class="itens-sacola">${PLANOS.map((p) => html`<li key=${p.id} class=${p.id === plano ? 'plano-atual' : ''}><span>${p.nome}</span><strong>${fmtReais(mensalidade(p.id, unidades))}/mês</strong></li>`)}</ul>`}
     <small class="sub">Implantação de ${fmtReais(faixa.implantacao)}, paga uma vez. As tarifas do Asaas por boleto ou Pix são do condomínio e aparecem à parte.</small>

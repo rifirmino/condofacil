@@ -256,7 +256,7 @@ footer .feito a{color:inherit;font-weight:600;text-decoration:underline;text-und
 </div></section>
 
 <section class="band alt" id="planos"><div class="wrap">
-  <div class="sec-head"><span class="eyebrow">Preços</span><h2>Um plano completo, preço por unidade.</h2><p class="lead">Arraste para o número de apartamentos do seu prédio e veja quanto fica por mês. Quanto maior o condomínio, menor o valor por unidade.</p></div>
+  <div class="sec-head"><span class="eyebrow">Preços</span><h2>Um plano completo, preço pelo tamanho do prédio.</h2><p class="lead">Arraste para o número de apartamentos do seu prédio e veja a mensalidade. O valor é fixo para o condomínio inteiro, pela faixa de unidades.</p></div>
   <div class="calc">
     <label for="un">Unidades no condomínio</label>
     <input type="range" id="un" min="10" max="600" step="1" value="60">
@@ -324,14 +324,14 @@ const CONFIG = {
   whatsapp: '5511925913118',          // DDI + DDD + número, só dígitos
   email: 'comercial@condofacil.cloud',
   plano: {nome:'Avançado', itens:['Cobrança integrada com boleto, Pix e cartão','Acordos de inadimplência e régua de cobrança','Reservas, encomendas, comunicados e ocorrências','Enquetes com voto por fração ideal','Escala de porteiros e módulo do zelador','Dashboard financeiro e prestação de contas','Assistente com IA para síndico e moradores']},
-  // Faixas de unidades: implantação (uma vez) e mensalidade por unidade, em reais.
+  // Faixas de unidades (tabela oficial de 2026-12-01): implantação (uma vez) e mensalidade fixa do condomínio, em reais.
   faixas: [
-    {ate:29, rotulo:'10 a 29', implantacao:199, porUnidade:19.90},
-    {ate:69, rotulo:'30 a 69', implantacao:447, porUnidade:14.90},
-    {ate:99, rotulo:'70 a 99', implantacao:903, porUnidade:12.90},
-    {ate:199, rotulo:'100 a 199', implantacao:1090, porUnidade:10.90},
-    {ate:499, rotulo:'200 a 499', implantacao:1780, porUnidade:8.90},
-    {ate:Infinity, rotulo:'500 ou mais', implantacao:2450, porUnidade:4.90}
+    {ate:30, rotulo:'1 a 30', implantacao:499, mensal:299},
+    {ate:70, rotulo:'31 a 70', implantacao:899, mensal:699},
+    {ate:100, rotulo:'71 a 100', implantacao:999, mensal:799},
+    {ate:200, rotulo:'101 a 200', implantacao:1199, mensal:999},
+    {ate:500, rotulo:'201 a 500', implantacao:1499, mensal:1299},
+    {ate:Infinity, rotulo:'501 ou mais', implantacao:1999, mensal:1499}
   ]
 };
 /* ===================================== */
@@ -345,11 +345,11 @@ const CONFIG = {
     const p=CONFIG.plano,f=CONFIG.faixas.find(x=>u<=x.ate);
     wrap.innerHTML=`<article class="plan hl">
         <h3>Plano ${p.nome}</h3>
-        <div><div class="price">${brl(u*f.porUnidade)}<small> /mês</small></div><p class="rate">${brl(f.porUnidade)} por unidade · implantação de ${brl(f.implantacao)}, paga uma vez</p></div>
+        <div><div class="price">${brl(f.mensal)}<small> /mês</small></div><p class="rate">Para o condomínio inteiro (cerca de ${brl(f.mensal/u)} por unidade) · implantação de ${brl(f.implantacao)}, paga uma vez</p></div>
         <ul>${p.itens.map(t=>`<li>${t}</li>`).join('')}</ul>
         <a class="btn pri" target="_blank" rel="noopener" href="${waLink(`Olá! Tenho interesse no CondoFácil para um condomínio de ${u} unidades.`)}">Quero o CondoFácil</a>
       </article>`;
-    faixas.innerHTML=`<thead><tr><th>Unidades</th><th>Implantação</th><th>Por unidade/mês</th></tr></thead><tbody>${CONFIG.faixas.map(x=>`<tr class="${x===f?'atual':''}"><td>${x.rotulo}</td><td>${brl(x.implantacao)}</td><td>${brl(x.porUnidade)}</td></tr>`).join('')}</tbody>`;
+    faixas.innerHTML=`<thead><tr><th>Unidades</th><th>Implantação</th><th>Mensalidade</th></tr></thead><tbody>${CONFIG.faixas.map(x=>`<tr class="${x===f?'atual':''}"><td>${x.rotulo}</td><td>${brl(x.implantacao)}</td><td>${brl(x.mensal)}</td></tr>`).join('')}</tbody>`;
   }
   range.addEventListener('input',render);render();
 

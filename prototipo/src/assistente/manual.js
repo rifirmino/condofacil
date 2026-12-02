@@ -201,7 +201,7 @@ O Sr. Abel nunca conta como outra unidade votou, nem em enquete de voto aberto. 
 | Intermediário (mais escolhido) | Gestão completa do dia a dia | Tudo do Básico + prazos nas ocorrências, zelador (OS e compras), escala de porteiros, acordos, multas com defesa, taxas extras e fração ideal, simulador de orçamento, contas a pagar, prestação de contas, régua completa, enquetes completas |
 | Avançado | Prédios exigentes | Tudo do Intermediário + cotações mínimas, caixa pequeno, fluxo de caixa de 90 dias, aprovação do conselho, check-in de porteiros com foto, relatório de horas, peso e quórum nas enquetes, notificação formal em PDF |
 
-Preço de referência (faixa de 31 a 70 unidades, plano Básico): implantação R$ 399,00 e R$ 9,90 por unidade ao mês. Intermediário = 1,5× e Avançado = 2,2× o Básico. Valores para confirmar com o comercial (comercial@condofacil.cloud).
+Preço do plano Avançado: mensalidade fixa para o condomínio inteiro, pela faixa de unidades — 1 a 30: R$ 299; 31 a 70: R$ 699; 71 a 100: R$ 799; 101 a 200: R$ 999; 201 a 500: R$ 1.299; 501 ou mais: R$ 1.499. Implantação paga uma vez: R$ 499, R$ 899, R$ 999, R$ 1.199, R$ 1.499 e R$ 1.999, na mesma ordem. Proposta e dúvidas com o comercial (comercial@condofacil.cloud).
 
 Quando um recurso não está no plano do condomínio, o app mostra "Disponível no plano Intermediário" (ou Avançado). O Sr. Abel explica o recurso e diz que a contratação é decisão do síndico.
 
