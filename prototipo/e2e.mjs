@@ -64,6 +64,10 @@ const ROTEIROS = {
     await irPara('#sindico.comunicados.novo');
     await preencher('Tipo', 'evento');
     await preencher('Título', 'Bazar de Natal');
+    // Com o campo [evento] do modelo ainda no texto, o app recusa publicar.
+    await clicar('Publicar comunicado');
+    await esperarTexto('Troque [evento] pelo texto certo antes de publicar');
+    await preencher('Texto', 'Convidamos todos para o Bazar de Natal, no sábado, às 15h, no salão de festas.');
     await clicar('Publicar comunicado');
     await esperarTexto('0 de 32 unidades leram');
     const id = await js(`location.hash.split('.').pop()`);

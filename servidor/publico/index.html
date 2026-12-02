@@ -2746,6 +2746,9 @@ function publicarComunicado(estado, dados, agora) {
   const texto = String(dados.texto || '').trim();
   if (!titulo) return erroAcao(estado, 'Informe o título');
   if (!texto) return erroAcao(estado, 'Escreva o texto do comunicado');
+  // Os modelos trazem campos como [data]; publicar com eles mandaria o marcador para todos os moradores.
+  const marcador = `${titulo}\n${texto}`.match(/\[[^\]\n]+\]/);
+  if (marcador) return erroAcao(estado, `Troque ${marcador[0]} pelo texto certo antes de publicar`);
   const dest = destinatarios(estado, dados.publico);
   if (!dest.length) return erroAcao(estado, 'Escolha ao menos uma unidade');
   const canais = [...(dados.canais || [])];
@@ -6743,6 +6746,16 @@ const CASOS_ACOES = [
       igual(publicarComunicado(e, { ...ok, texto: '' }, AGORA_TESTE).erro, 'Escreva o texto do comunicado');
       igual(publicarComunicado(e, { ...ok, publico: { tipo: 'unidades', valor: ['999'] } }, AGORA_TESTE).erro, 'Escolha ao menos uma unidade');
       igual(publicarComunicado(e, { ...ok, canais: [] }, AGORA_TESTE).erro, 'Escolha ao menos um canal');
+    },
+  },
+  {
+    nome: 'comunicado com campo do modelo ainda entre colchetes é recusado',
+    rodar() {
+      const e = dadosIniciais(AGORA_TESTE);
+      const ok = { tipo: 'evento', titulo: 'Convite: Bazar de Natal', texto: 'Convidamos todos para o bazar.', publico: { tipo: 'todos' }, canais: ['push'], fixado: false, anexo: null };
+      igual(publicarComunicado(e, { ...ok, titulo: 'Convite: [nome do evento]Bazar de Natal' }, AGORA_TESTE).erro, 'Troque [nome do evento] pelo texto certo antes de publicar');
+      igual(publicarComunicado(e, { ...ok, texto: 'No dia [data], às 15h.' }, AGORA_TESTE).erro, 'Troque [data] pelo texto certo antes de publicar');
+      igual(!!publicarComunicado(e, ok, AGORA_TESTE).id, true);
     },
   },
   {
@@ -15060,7 +15073,7 @@ function FormVersao({ documento, executar, aoFechar }) {
 const TELAS_PERFIL = { sindico: TelaSindico, morador: TelaMorador, portaria: TelaPortaria, zelador: TelaZelador, conselho: TelaConselho };
 const ultimaRota = {};
 // A montagem troca pelo dia e hora em que a página foi gerada.
-const VERSAO_PAGINA = "02/12 00:00";
+const VERSAO_PAGINA = "02/12 00:56";
 
 function estadoDeHoje() {
   const salvo = carregarEstado();

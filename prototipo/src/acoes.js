@@ -110,6 +110,9 @@ export function publicarComunicado(estado, dados, agora) {
   const texto = String(dados.texto || '').trim();
   if (!titulo) return erroAcao(estado, 'Informe o título');
   if (!texto) return erroAcao(estado, 'Escreva o texto do comunicado');
+  // Os modelos trazem campos como [data]; publicar com eles mandaria o marcador para todos os moradores.
+  const marcador = `${titulo}\n${texto}`.match(/\[[^\]\n]+\]/);
+  if (marcador) return erroAcao(estado, `Troque ${marcador[0]} pelo texto certo antes de publicar`);
   const dest = destinatarios(estado, dados.publico);
   if (!dest.length) return erroAcao(estado, 'Escolha ao menos uma unidade');
   const canais = [...(dados.canais || [])];

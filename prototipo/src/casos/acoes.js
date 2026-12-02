@@ -183,6 +183,16 @@ export const CASOS_ACOES = [
     },
   },
   {
+    nome: 'comunicado com campo do modelo ainda entre colchetes é recusado',
+    rodar() {
+      const e = dadosIniciais(AGORA_TESTE);
+      const ok = { tipo: 'evento', titulo: 'Convite: Bazar de Natal', texto: 'Convidamos todos para o bazar.', publico: { tipo: 'todos' }, canais: ['push'], fixado: false, anexo: null };
+      igual(publicarComunicado(e, { ...ok, titulo: 'Convite: [nome do evento]Bazar de Natal' }, AGORA_TESTE).erro, 'Troque [nome do evento] pelo texto certo antes de publicar');
+      igual(publicarComunicado(e, { ...ok, texto: 'No dia [data], às 15h.' }, AGORA_TESTE).erro, 'Troque [data] pelo texto certo antes de publicar');
+      igual(!!publicarComunicado(e, ok, AGORA_TESTE).id, true);
+    },
+  },
+  {
     nome: 'reação: uma por unidade, alternando',
     rodar() {
       const e = dadosIniciais(AGORA_TESTE);
