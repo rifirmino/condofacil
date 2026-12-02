@@ -4,6 +4,12 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acharChrome, urlPagina, raiz } from './navegador.mjs';
+import { FERIADOS } from './src/escala/dados.js';
+
+// Os dados da demonstração são relativos a hoje: o calendário da escala mostra o mês corrente,
+// então o feriado esperado é o do mês (alguns meses não têm feriado e a checagem fica sem ele).
+const mesAtual = String(new Date().getMonth() + 1).padStart(2, '0');
+const feriadosDoMes = Object.entries(FERIADOS).filter(([dia]) => dia.startsWith(`${mesAtual}-`)).map(([, nome]) => nome);
 
 // [sufixo da URL, textos esperados]; "!" no início = o texto não pode aparecer
 const CHECAGENS = [
@@ -23,7 +29,7 @@ const CHECAGENS = [
   ['#morador.documentos', ['Regimento interno', '!Balancete']],
   ['#morador.encomendas', ['Retirada por Ana Souza']],
   ['#sindico.inicio', ['Reservas pendentes', 'Notificações abertas', '20 de 32 unidades com app', 'Precisa da sua atenção', 'OC-0042: 1ª resposta vencida']],
-  ['#sindico.reservas', ['Pendentes de aprovação', 'aprovar-r4', 'Regras das áreas', 'Sem limite']],
+  ['#sindico.reservas', ['Pendentes de aprovação', 'aprovar-r4', 'Áreas comuns', 'sem limite por mês']],
   ['#sindico.comunicados', ['Novo comunicado', '19 de 32 unidades leram']],
   ['#sindico.comunicados.c1', ['Confirmação de leitura', '19 de 32 unidades leram']],
   ['#sindico.comunicados.novo', ['Publicar comunicado', 'Trocar o tipo preenche um modelo pronto.']],
@@ -48,7 +54,7 @@ const CHECAGENS = [
   ['#sindico.cobranca.emitidas', ['Competência', 'Vencida', 'Financeiro › Auditoria']],
   ['#sindico.cobranca.regua', ['30 dias após', 'Disponível no Avançado', 'Executar a régua de hoje']],
   ['#sindico.cobranca.parametros', ['Multa por atraso (%)', 'Taxa e reajustes']],
-  ['#sindico.inicio', ['Saldo em caixa', 'R$ 48.350', 'Arrecadado em', '91%', '4 de 32', 'Despesas do mês', 'Despesa superou a receita só em julho', 'Para onde foi o dinheiro', 'Devedores', 'Helena Prado', 'Emitir cobranças de', 'Operação', 'Reservas pendentes']],
+  ['#sindico.inicio', ['Saldo em caixa', 'R$ 48.350', 'Arrecadado em', '91%', '4 de 32', 'Despesas do mês', 'Despesa superou a receita só em ', 'Para onde foi o dinheiro', 'Devedores', 'Helena Prado', 'Emitir cobranças de', 'Operação', 'Reservas pendentes']],
   ['#sindico.vendas', ['Salgados assados para festas', 'aprovar-vendedor-102', 'Juliana Costa · apto 104', 'Bicicleta infantil aro 16', 'Pedidos no mês']],
   ['#sindico.cobranca.acordos', ['AC-001', 'Otávio Reis', '1 de 4 parcelas pagas', 'Ativo', 'Novo acordo']],
   ['#sindico.cobranca.AC-001', ['Acordo AC-001 · apto 304', 'Parcela 2/4', 'Vencida', 'Proposta de acordo', 'Desconto em acordo', 'Acordo aceito']],
@@ -66,9 +72,9 @@ const CHECAGENS = [
   ['#zelador.caixa', ['Disponível no plano Avançado']],
   ['#portaria.hoje', ['Notificação urgente: OC-0039']],
   ['#sindico.escala', ['Semana de', 'Sem ninguém', 'Folga', 'Noite', 'Manhã', 'Tarde', 'Seu José', 'Paulo']],
-  ['#sindico.escala.calendario', ['Escala', 'Portaria principal', 'sem ninguém', 'Nossa Senhora Aparecida', 'buracos de cobertura', 'publicada em']],
+  ['#sindico.escala.calendario', ['Escala', 'Portaria principal', 'sem ninguém', ...feriadosDoMes, 'buracos de cobertura', 'publicada em']],
   ['#sindico.escala.pendencias', ['Trocas aguardando aprovação', 'Turnos descobertos']],
-  ['#sindico.escala.equipe', ['Vigilância Prisma', 'Folguista', 'Guarita da garagem']],
+  ['#sindico.escala.equipe', ['Vigilância Prisma', 'Cadastrar ou editar em Colaboradores', 'Guarita da garagem']],
   ['#sindico.escala.horas', ['Disponível no plano Avançado']],
   ['#sindico.inicio', ['Gerar a escala de', '!Escala de porteiros']],
   ['#sindico.ocorrencias', ['Processos de infração', 'PI-001', 'Aguardando defesa']],
@@ -111,10 +117,15 @@ const CAPTURAS = [
 
 const chrome = acharChrome();
 
+// urlPagina já traz "?planos=todos": um sufixo "?x=1" vira "&x=1" para não quebrar a query.
+function comSufixo(sufixo) {
+  return sufixo.startsWith('?') && urlPagina.includes('?') ? `${urlPagina}&${sufixo.slice(1)}` : urlPagina + sufixo;
+}
+
 function abrir(sufixo, extras) {
   const perfil = mkdtempSync(join(tmpdir(), 'condofacil-chrome-'));
   try {
-    const r = spawnSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${perfil}`, '--virtual-time-budget=5000', ...extras, urlPagina + sufixo], { encoding: 'utf8', timeout: 90000 });
+    const r = spawnSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${perfil}`, '--virtual-time-budget=5000', ...extras, comSufixo(sufixo)],{ encoding: 'utf8', timeout: 90000 });
     return r.stdout || '';
   } finally {
     try { rmSync(perfil, { recursive: true, force: true }); } catch { /* o Windows pode segurar o perfil por um instante */ }

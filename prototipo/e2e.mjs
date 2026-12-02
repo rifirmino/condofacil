@@ -650,7 +650,8 @@ const ROTEIROS = {
     await clicarSeletor('[data-encerrar="TX-001"]');
     await preencher('Motivo ou ata', 'AGE de 15/10/2026, item 4');
     await clicar('Confirmar encerramento');
-    await esperarTexto('última parcela em outubro de 2026');
+    // A competência vigente acompanha a data de hoje, então o mês da última parcela muda; confere só o encerramento.
+    await esperarTexto('encerrada, última parcela em ');
     await clicar('Básico');
     await esperarTexto('Disponível no plano Intermediário');
     await clicar('Intermediário');
